@@ -19,6 +19,7 @@ import com.google.android.material.divider.MaterialDivider
 import xtr.keymapper.R
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfiles
+import xtr.keymapper.keymap.KeymapProfiles.MigrationSaveResult
 import xtr.keymapper.keymap.ProfileKeyMigration
 import xtr.keymapper.keymap.ProfileKeySemantics
 import xtr.keymapper.keymap.ProfileShortcut
@@ -42,15 +43,13 @@ internal object ProfileMigrationDialog {
         val name = EditText(context).apply {
             setSingleLine()
             setHint(R.string.profile_name)
-            setText(context.getString(R.string.waydroid_profile_copy_name, profileName))
+            setText(profiles.availableMigrationCopyName(context.getString(R.string.waydroid_profile_copy_name, profileName)))
         }
         val status = TextView(context).apply { setText(R.string.waydroid_profile_copy_instructions) }
         content.addView(name)
         content.addView(status)
-        val keepBindings = Button(context).apply {
-            isAllCaps = false
-            setText(R.string.waydroid_profile_keep_bindings)
-        }
+        val inflater = LayoutInflater.from(context)
+        val keepBindings = inflater.inflate(R.layout.waydroid_profile_keep_bindings, content, false)
         content.addView(keepBindings)
         val bindingList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         if (migration.bindings.isNotEmpty()) {
@@ -67,7 +66,6 @@ internal object ProfileMigrationDialog {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = context.dp(8) })
         }
-        val inflater = LayoutInflater.from(context)
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.waydroid_profile_copy_title)
             .setView(scroll)
@@ -138,12 +136,18 @@ internal object ProfileMigrationDialog {
                     return@setOnClickListener
                 }
                 val copyName = name.text.toString().trim()
-                if (!profiles.saveMigrationCopy(profileName, source, copyName, copy)) {
-                    Toast.makeText(context, R.string.waydroid_profile_copy_failed, Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
+                when (profiles.saveMigrationCopy(profileName, source, copyName, copy)) {
+                    MigrationSaveResult.SAVED -> {
+                        dialog.dismiss()
+                        onCopied(copyName)
+                    }
+                    MigrationSaveResult.NAME_EXISTS ->
+                        name.error = context.getString(R.string.waydroid_profile_copy_name_exists)
+                    MigrationSaveResult.INVALID_NAME ->
+                        name.error = context.getString(R.string.waydroid_profile_copy_invalid_name)
+                    MigrationSaveResult.SOURCE_CHANGED ->
+                        Toast.makeText(context, R.string.waydroid_profile_copy_source_changed, Toast.LENGTH_LONG).show()
                 }
-                dialog.dismiss()
-                onCopied(copyName)
             }
         }
         dialog.show()

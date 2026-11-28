@@ -14,6 +14,7 @@
     <string name="waydroid_profile_migration_required">Rebind a copy of this profile to use physical keys with Waydroid. The original profile stays available.</string>
     <string name="waydroid_profile_rebind">Rebind a copy</string>
     <string name="waydroid_profile_copy_title">Rebind a copy for Waydroid</string>
+    <string name="waydroid_profile_copy_numbered_name">%1$s %2$d</string>
     <string name="waydroid_profile_copy_name">%1$s (Waydroid)</string>
     <string name="waydroid_profile_copy_instructions">Select a binding and press the physical key you want. If the existing labels match the physical keys you want, keep those bindings and review the copy before saving.</string>
     <string name="waydroid_profile_keep_bindings">Keep remaining key bindings</string>
@@ -24,7 +25,9 @@
     <string name="waydroid_profile_press_key">Press and release the key for %1$s (%2$s).</string>
     <string name="waydroid_profile_no_scan_code">This input has no supported physical key code. Try a hardware keyboard key.</string>
     <string name="waydroid_profile_incomplete">Resolve each binding and use distinct keys for identical actions before saving.</string>
-    <string name="waydroid_profile_copy_failed">Could not save this copy. Check the name or reopen the migration if the original changed.</string>
+    <string name="waydroid_profile_copy_name_exists">A profile with this name already exists.</string>
+    <string name="waydroid_profile_copy_invalid_name">Enter a valid profile name.</string>
+    <string name="waydroid_profile_copy_source_changed">The original profile changed. Reopen Rebind a copy to use its latest bindings.</string>
     <string name="waydroid_profile_key">Regular key</string>
     <string name="waydroid_profile_dpad_up">D-pad up</string>
     <string name="waydroid_profile_dpad_down">D-pad down</string>

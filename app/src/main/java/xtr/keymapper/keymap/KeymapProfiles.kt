@@ -3,6 +3,7 @@ package xtr.keymapper.keymap
 import android.content.Context
 import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
+import xtr.keymapper.R
 import xtr.keymapper.keymap.element.Camera
 import xtr.keymapper.keymap.element.Dpad
 import xtr.keymapper.keymap.element.Key
@@ -230,18 +231,30 @@ class KeymapProfiles @JvmOverloads constructor(
 
     fun getProfile(lines: Set<String>?): KeymapProfile = parse(lines)
 
+    internal enum class MigrationSaveResult { SAVED, INVALID_NAME, NAME_EXISTS, SOURCE_CHANGED }
+
+    internal fun availableMigrationCopyName(baseName: String): String {
+        var candidate = baseName
+        var number = 2
+        while (sharedPref.contains(candidate)) {
+            candidate = context.getString(R.string.waydroid_profile_copy_numbered_name, baseName, number++)
+        }
+        return candidate
+    }
+
     internal fun saveMigrationCopy(
         sourceName: String,
         sourceLines: Set<String>,
         copyName: String,
         copyLines: Set<String>
-    ): Boolean {
+    ): MigrationSaveResult {
         if (copyName.isBlank() || copyName == KEY_LAST_SELECTED_PROFILE ||
-            copyName.startsWith("designated_profile_") || sharedPref.contains(copyName) ||
-            sharedPref.getStringSet(sourceName, null) != sourceLines
-        ) return false
+            copyName.startsWith("designated_profile_")
+        ) return MigrationSaveResult.INVALID_NAME
+        if (sharedPref.contains(copyName)) return MigrationSaveResult.NAME_EXISTS
+        if (sharedPref.getStringSet(sourceName, null) != sourceLines) return MigrationSaveResult.SOURCE_CHANGED
         sharedPref.edit().putStringSet(copyName, copyLines).apply()
-        return true
+        return MigrationSaveResult.SAVED
     }
 
     companion object {

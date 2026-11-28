@@ -9,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
+import xtr.keymapper.keymap.KeymapProfiles.MigrationSaveResult
 
 class ProfileMigrationInstrumentationTest {
     @Test
@@ -38,15 +39,20 @@ class ProfileMigrationInstrumentationTest {
             assertTrue(migration.bind(0, checkNotNull(ProfileKeySemantics.physicalKey(16))))
             assertTrue(migration.bind(1, "KEY_Q"))
             val copy = checkNotNull(migration.buildCopy())
-            assertFalse(profiles.saveMigrationCopy("Original", source, "Original", copy))
-            assertTrue(profiles.saveMigrationCopy("Original", source, "Waydroid copy", copy))
+            assertEquals(MigrationSaveResult.NAME_EXISTS, profiles.saveMigrationCopy("Original", source, "Original", copy))
+            assertEquals(MigrationSaveResult.SAVED, profiles.saveMigrationCopy("Original", source, "Waydroid copy", copy))
+            val nextName = profiles.availableMigrationCopyName("Waydroid copy")
+            assertEquals("Waydroid copy 2", nextName)
+            assertEquals(MigrationSaveResult.SOURCE_CHANGED,
+                profiles.saveMigrationCopy("Original", source - "ENABLED", nextName, copy))
+            assertEquals(MigrationSaveResult.SAVED, profiles.saveMigrationCopy("Original", source, nextName, copy))
             assertTrue(copy.containsAll(metadata))
 
             // The same legacy label keeps the physical A position on a US layout.
             val usMigration = ProfileKeyMigration(source, shortcuts)
             assertTrue(usMigration.bind(0, checkNotNull(ProfileKeySemantics.physicalKey(30))))
             assertTrue(usMigration.bind(1, "KEY_A"))
-            assertTrue(profiles.saveMigrationCopy("Original", source, "US copy", checkNotNull(usMigration.buildCopy())))
+            assertEquals(MigrationSaveResult.SAVED, profiles.saveMigrationCopy("Original", source, "US copy", checkNotNull(usMigration.buildCopy())))
             val us = profiles.getProfile("US copy", false)
             assertTrue(us.isNativeWaylandReady())
             assertEquals("KEY_A", us.keys.single().code)
