@@ -176,22 +176,11 @@ daemon JVM requested by Gradle. Keep local signing credentials out of commits.
 ## Native build approach
 
 The APK links Wayland 1.24.0 and libffi 3.4.6 statically into
-`libxtmapper_wayland.so`. The vendored source subset and scanner-generated
-client bindings are compiled by ndk-build for each supported Android ABI.
-Ordinary builds need only the configured Android toolchain. The [dependency
-guide](../app/src/main/cpp/third-party/README.md) records the Linux regeneration
-command, tool requirements, checksum verification, and license locations.
-Expat supports the host scanner during regeneration.
-
-The [protocol XML sources](../app/src/main/cpp/wayland-protocol/) carry
-their upstream licenses and pin these releases:
-
-| Protocol | Release | SHA-256 |
-| --- | --- | --- |
-| [Wayland core](https://gitlab.freedesktop.org/wayland/wayland/-/blob/1.24.0/protocol/wayland.xml) | Wayland 1.24.0 | `60abb5864546288a660f3d8af0c838fc87c85bb386582da23e52cb8476e9adbf` |
-| [xdg-shell](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.41/stable/xdg-shell/xdg-shell.xml) | wayland-protocols 1.41 | `f241ab95c262eb45af6507bf0178b8dcd88d5e1cc8fc6ec4a9944d9e5b15ac98` |
-| [Pointer constraints](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.41/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml) | wayland-protocols 1.41 | `f980fac900ba1dcfbbe97f588fc17b893926bd2b57624563653a1bfe4d035948` |
-| [Relative pointer](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.41/unstable/relative-pointer/relative-pointer-unstable-v1.xml) | wayland-protocols 1.41 | `ab4930dd3084f732b6fdd12ee6dbd0a112a758ed8a57b170366391dbeb1a22ff` |
+`libxtmapper_wayland.so`. ndk-build compiles the client sources from upstream
+Git submodules for each supported Android ABI. The checked-in client bindings
+come from the Wayland 1.24.0 core XML and wayland-protocols 1.50. See the
+[dependency guide](../app/src/main/cpp/third-party/README.md) for the pins,
+licenses, and regeneration instructions.
 
 The launcher opens the socket and passes the connected descriptor to the
 authenticated Android service. libwayland-client takes ownership of that

@@ -8,6 +8,13 @@
 
 Open the project in Android Studio to install missing SDK components, or install them with the Android SDK command-line tools.
 
+Initialize the pinned native dependencies from the project root after cloning
+or switching to a revision that updates them:
+
+```sh
+git submodule update --init --recursive
+```
+
 ## Debug build
 
 Run the following from the project root:

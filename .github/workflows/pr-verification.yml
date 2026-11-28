@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       # Host-side C++ lifecycle/scanner tests compile the production sources directly.
       # Runs before the JDK/SDK setup so a native regression fails fast.

@@ -62,10 +62,17 @@ include $(BUILD_SHARED_LIBRARY)
 # ndk-build must generate the header before the first compilation too.
 $(JNI_SRC_PATH)/keyboard_grab.cpp: | $(input_header)
 
-# The client and its dependencies are built from the pinned source subset.
-# Refresh it with src/main/cpp/refresh-wayland-client.sh.
-ffi_src := $(JNI_SRC_PATH)/third-party/libffi
-ffi_includes := $(ffi_src)/config/$(TARGET_ARCH_ABI) $(ffi_src)/include
+# Build the client subset from the pinned submodules with checked-in Android headers.
+third_party := $(JNI_SRC_PATH)/third-party
+ffi_src := $(third_party)/libffi
+wayland_src := $(third_party)/wayland/src
+ifeq ($(wildcard $(ffi_src)/src/prep_cif.c),)
+$(error Missing native dependencies. Run git submodule update --init --recursive)
+endif
+ifeq ($(wildcard $(wayland_src)/wayland-client.c),)
+$(error Missing native dependencies. Run git submodule update --init --recursive)
+endif
+ffi_includes := $(third_party)/generated/libffi/$(TARGET_ARCH_ABI) $(ffi_src)/include
 ffi_arch_armeabi-v7a := arm/ffi.c arm/sysv.S
 ffi_arch_arm64-v8a := aarch64/ffi.c aarch64/sysv.S
 ffi_arch_x86 := x86/ffi.c x86/sysv.S
@@ -79,8 +86,8 @@ LOCAL_SRC_FILES := $(addprefix $(ffi_src)/src/,$(ffi_common) $(ffi_arch_$(TARGET
 LOCAL_CFLAGS := -fvisibility=hidden
 include $(BUILD_STATIC_LIBRARY)
 
-wayland_src := $(JNI_SRC_PATH)/third-party/wayland/src
-wayland_generated := $(JNI_SRC_PATH)/third-party/wayland/generated
+# wayland-os.c includes ../config.h, found relative to this generated include directory.
+wayland_generated := $(third_party)/generated/wayland
 wayland_includes := $(wayland_src) $(wayland_generated)
 wayland_core := connection.c wayland-client.c wayland-os.c wayland-util.c
 wayland_protocol := wayland-protocol.c xdg-shell-protocol.c pointer-constraints-protocol.c relative-pointer-protocol.c \
