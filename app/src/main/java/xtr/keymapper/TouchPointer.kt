@@ -50,6 +50,8 @@ class TouchPointer : Service() {
     private val binder: IBinder = TouchPointerBinder()
     var activityCallback: MainActivityCallback? = null
     var mService: IRemoteService? = null
+        private set
+    private var remoteDeathRecipient: IBinder.DeathRecipient? = null
     var selectedProfile: String? = null
     private val mHandler = Handler(Looper.getMainLooper())
     private var activityRemoteCallback = false
@@ -280,7 +282,31 @@ class TouchPointer : Service() {
                 stopKeymapper()
                 return@getInstance
             }
-            mService = service
+            val remoteBinder = service.asBinder()
+            if (mService?.asBinder() != remoteBinder) {
+                unlinkRemoteDeathRecipient()
+                activityRemoteCallback = false
+                mService = service
+                val recipient = IBinder.DeathRecipient {
+                    mHandler.post {
+                        if (activeInstance !== this || mService?.asBinder() != remoteBinder) return@post
+                        Log.w("TouchPointer", "Connected input server died")
+                        mService = null
+                        remoteDeathRecipient = null
+                        if (config.isWaydroidMode) {
+                            Toast.makeText(this, R.string.waydroid_capture_unavailable, Toast.LENGTH_LONG).show()
+                        }
+                        stopKeymapper()
+                    }
+                }
+                try {
+                    remoteBinder.linkToDeath(recipient, 0)
+                    remoteDeathRecipient = recipient
+                } catch (_: RemoteException) {
+                    recipient.binderDied()
+                    return@getInstance
+                }
+            }
             val keymapConfig = KeymapConfig(this)
             val displayManager = getSystemService(DisplayManager::class.java)
             val display = displayManager.getDisplay(displayId) ?: displayManager.getDisplay(Display.DEFAULT_DISPLAY)
@@ -373,6 +399,11 @@ class TouchPointer : Service() {
         }
     }
 
+    private fun unlinkRemoteDeathRecipient() {
+        remoteDeathRecipient?.let { mService?.asBinder()?.unlinkToDeath(it, 0) }
+        remoteDeathRecipient = null
+    }
+
     /**
      * Stops the keymapper service, releasing listeners, cursor overlays,
      * and tearing down active remote server connections.
@@ -394,9 +425,12 @@ class TouchPointer : Service() {
         }
         displayListener = null
 
+        stopService(Intent(this, ShowKeymapService::class.java))
+        unlinkRemoteDeathRecipient()
+        activityRemoteCallback = false
         if (mService != null) try {
             mService!!.unregisterActivityObserver(mActivityObserverCallback)
-            stopServer()
+            mService!!.stopServer()
         } catch (e: Exception) {
             Log.e("stopServer", e.toString(), e)
         }
@@ -418,12 +452,6 @@ class TouchPointer : Service() {
         stopKeymapper()
         activityCallback = null
         super.onDestroy()
-    }
-
-    @Throws(RemoteException::class)
-    private fun stopServer() {
-        stopService(Intent(this, ShowKeymapService::class.java))
-        mService!!.stopServer()
     }
 
     val mCallback: IRemoteServiceCallback = object : IRemoteServiceCallback.Stub() {
