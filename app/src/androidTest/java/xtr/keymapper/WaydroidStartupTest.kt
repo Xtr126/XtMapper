@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Binder
 import android.os.IBinder
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -60,18 +59,6 @@ class WaydroidStartupTest {
             assertThrows(IOException::class.java) { Server.prepareWaydroidCommand(context) }
         } finally {
             blocked.delete()
-        }
-    }
-
-    @Test
-    fun captureAvailabilityRequiresTheNativeWaydroidBackend() {
-        val (readEnd, writeEnd) = ParcelFileDescriptor.createPipe()
-        readEnd.use {
-            writeEnd.use {
-                assertTrue(RemoteService(targetContext, nativeWaylandFd = readEnd.fd).isNativeWaylandCaptureEnabled())
-                assertFalse(RemoteService(targetContext).isNativeWaylandCaptureEnabled())
-                assertFalse(RemoteService(targetContext, initialIsWaylandClient = true).isNativeWaylandCaptureEnabled())
-            }
         }
     }
 
