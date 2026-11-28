@@ -12,8 +12,6 @@ import java.io.FileWriter
 import java.io.IOException
 
 object Server {
-    internal const val WAYDROID_CAPTURE_ENV = "XTMAPPER_EXPERIMENTAL_WAYLAND_CAPTURE"
-
     internal fun prepareWaydroidCommand(context: Context): String {
         val script = AtomicFile(File(context.filesDir, "start-waydroid.sh"))
         val contents = generateWaydroidScript(context.packageName).toByteArray()
@@ -26,8 +24,7 @@ object Server {
             throw e
         }
         if (!script.readFully().contentEquals(contents)) throw IOException("Waydroid launcher was not written")
-        val captureEnvironment = if (BuildConfig.DEBUG) "env ${WAYDROID_CAPTURE_ENV}=1 " else ""
-        return "sudo waydroid shell -- ${captureEnvironment}sh ${shellQuote(script.baseFile.absolutePath)}"
+        return "sudo waydroid shell -- sh ${shellQuote(script.baseFile.absolutePath)}"
     }
 
     internal fun generateWaydroidScript(packageName: String): String {

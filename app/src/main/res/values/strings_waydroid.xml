@@ -12,7 +12,7 @@
     <string name="waydroid_waiting_for_command">Waiting for the Waydroid startup command</string>
     <string name="waydroid_capture_focus_lost">Waydroid capture stopped</string>
     <string name="waydroid_capture_focus_lost_message">The capture overlay lost keyboard focus. Start mapping again in XtMapper and keep the overlay focused while you play.</string>
-    <string name="waydroid_capture_unavailable">Waydroid is connected. Keyboard and mouse mapping requires the debug build.</string>
+    <string name="waydroid_capture_unavailable">Waydroid capture is unavailable. Restart the Waydroid launcher from XtMapper.</string>
     <string name="waydroid_profile_migration_required">Rebind a copy of this profile to use physical keys with Waydroid. The original profile stays available.</string>
     <string name="waydroid_profile_rebind">Rebind a copy</string>
     <string name="waydroid_profile_copy_title">Rebind a copy for Waydroid</string>

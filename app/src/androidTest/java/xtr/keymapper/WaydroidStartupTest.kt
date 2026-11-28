@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Binder
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,7 +38,7 @@ class WaydroidStartupTest {
             }
             val command = Server.prepareWaydroidCommand(context)
             val script = File(directory, "start-waydroid.sh")
-            assertEquals("sudo waydroid shell -- env XTMAPPER_EXPERIMENTAL_WAYLAND_CAPTURE=1 sh '${script.absolutePath}'", command)
+            assertEquals("sudo waydroid shell -- sh '${script.absolutePath}'", command)
             val first = script.readText()
             assertTrue(first.contains("pkg='${targetContext.packageName}'"))
             assertTrue(first.contains("xtr.keymapper.wayland.WaylandLauncher"))
@@ -59,6 +60,18 @@ class WaydroidStartupTest {
             assertThrows(IOException::class.java) { Server.prepareWaydroidCommand(context) }
         } finally {
             blocked.delete()
+        }
+    }
+
+    @Test
+    fun captureAvailabilityRequiresTheNativeWaydroidBackend() {
+        val (readEnd, writeEnd) = ParcelFileDescriptor.createPipe()
+        readEnd.use {
+            writeEnd.use {
+                assertTrue(RemoteService(targetContext, nativeWaylandFd = readEnd.fd).isNativeWaylandCaptureEnabled())
+                assertFalse(RemoteService(targetContext).isNativeWaylandCaptureEnabled())
+                assertFalse(RemoteService(targetContext, initialIsWaylandClient = true).isNativeWaylandCaptureEnabled())
+            }
         }
     }
 

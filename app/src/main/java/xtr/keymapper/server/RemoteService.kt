@@ -18,7 +18,6 @@ import android.view.View
 import android.view.WindowManager
 import xtr.keymapper.ActivityObserver
 import xtr.keymapper.BuildConfig
-import xtr.keymapper.Server
 import xtr.keymapper.InputEventCodes
 import xtr.keymapper.wayland.WaylandCaptureNative
 import kotlin.math.roundToInt
@@ -72,8 +71,7 @@ class RemoteService @JvmOverloads constructor(
 
     override fun isNativeWaylandCaptureEnabled(): Boolean {
         enforceCaller()
-        return nativeWaylandFd != null && BuildConfig.DEBUG &&
-            System.getenv(Server.WAYDROID_CAPTURE_ENV) == "1"
+        return nativeWaylandFd != null
     }
     private var activityObserverService: ActivityObserverService? = null
     private var cursorView: View? = null
@@ -498,9 +496,6 @@ class RemoteService @JvmOverloads constructor(
     ) {
         enforceCaller()
         if (nativeWaylandFd != null) {
-            check(isNativeWaylandCaptureEnabled()) {
-                "Waydroid capture is disabled for this launcher session"
-            }
             require(!profile.disabled && profile.isNativeWaylandReady()) {
                 "Native Wayland capture requires an enabled physical-key profile"
             }
@@ -947,7 +942,7 @@ class RemoteService @JvmOverloads constructor(
 
     companion object {
         // Keep the version distinct from daemons without the capture focus callback.
-        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_001
+        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_002
         const val TAG = "xtmapper-server"
         private const val WAYLAND_INPUT_FOCUS = WaylandCaptureNative.MAPPED or
             WaylandCaptureNative.KEYBOARD_FOCUS or WaylandCaptureNative.POINTER_FOCUS

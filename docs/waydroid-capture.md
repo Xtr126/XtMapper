@@ -15,8 +15,8 @@ The overlay is a host Wayland surface created from inside Android, separate
 from XtMapper's Android cursor/editor overlays. A mapped transparent overlay
 still accepts input. Hiding unmaps the surface.
 
-Capture is currently available through a debug opt-in while device validation is
-in progress. The [Wayland capture diagnostics](waydroid-capture-diagnostics.md)
+The Waydroid launcher enables capture in debug and release builds. The
+[Wayland capture diagnostics](waydroid-capture-diagnostics.md)
 check compositor connection, focus, and placement independently of input mapping.
 
 ## Waydroid mode and Cage compatibility
@@ -332,23 +332,20 @@ the user's last-selected profile.
 2. Select **Waydroid** in the startup mode switcher and copy the generated
    launcher command.
 3. Run the copied command in a Linux host terminal and leave it running.
-   The debug app includes the capture setting in the command it copies.
    If you use polkit, replace `sudo waydroid` with `pkexec /usr/bin/waydroid`.
 4. After XtMapper connects to the shell service, start an enabled physical-key
    profile. Rebind legacy or unknown keyboard mappings into a copy before
    using them with Waydroid capture.
 
 ```sh
-sudo waydroid shell -- env XTMAPPER_EXPERIMENTAL_WAYLAND_CAPTURE=1 \
-  sh /data/user/0/xtr.keymapper.debug/files/start-waydroid.sh
+sudo waydroid shell -- sh /data/user/0/xtr.keymapper/files/start-waydroid.sh
 ```
 
 Use the script path displayed by the installed app. Capture requires a
 physical-key profile. The native surface uses the Android display size as its
 initial logical size with app ID `org.xtmapper.WaylandCapture`. Compare its
 actual KWin frame with the Waydroid content bounds at the configured host
-scale. Release builds keep mapping disabled while device qualification is
-in progress.
+scale.
 
 On Android 17, hands-on testing confirmed that Ctrl+E opens the editor, opening
 it returns input control, and closing it resumes capture. A later hands-on
@@ -357,7 +354,7 @@ The native backend now converts vertical scroll to the evdev convention and
 hides the cursor while aim owns a pointer lock when cursor-shape is available.
 Verify both behaviors with physical mouse input on the host compositor.
 
-Before enabling capture in release builds, verify controlled transparency and
+For device qualification, verify controlled transparency and
 placement, physical mouse mapping, hardware AZERTY rebinding, and cleanup
 when capture hides or the compositor disconnects. Verify authenticated automatic Default startup
 on Android 14 or later, with the last-selected profile preserved. Repeat the
