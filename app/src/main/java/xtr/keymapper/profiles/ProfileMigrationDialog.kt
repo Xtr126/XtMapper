@@ -26,9 +26,9 @@ import xtr.keymapper.keymap.ProfileShortcut
 import xtr.keymapper.keymap.ProfileShortcuts
 
 internal object ProfileMigrationDialog {
-    fun show(context: Context, profileName: String, onCopied: (String) -> Unit) {
+    fun show(context: Context, profileName: String, onCopied: (String) -> Unit): AlertDialog? {
         val profiles = KeymapProfiles(context)
-        val source = profiles.sharedPref.getStringSet(profileName, null)?.toSet() ?: return
+        val source = profiles.sharedPref.getStringSet(profileName, null)?.toSet() ?: return null
         val profile = KeymapProfiles.parse(source)
         val shortcuts = profile.waydroidShortcuts ?: ProfileShortcuts.fromSettings(KeymapConfig(context))
         val migration = ProfileKeyMigration(source, shortcuts)
@@ -168,6 +168,7 @@ internal object ProfileMigrationDialog {
             }
         }
         dialog.show()
+        return dialog
     }
 
     private fun Context.dp(value: Int) =

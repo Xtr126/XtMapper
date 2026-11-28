@@ -372,8 +372,8 @@ class EditorUI(
     fun closeEditor() {
         if (startMode == START_EDITOR) saveKeymap()
         if (startMode != SHOW_KEYMAP_ONLY) {
-            unregisterOnKeyEventListener()
             settingsOverlay!!.onDestroyView()
+            unregisterOnKeyEventListener()
 
             removeView(mainView!!)
             if (editorCallback != null) editorCallback.onEditorClosed()
@@ -439,6 +439,7 @@ class EditorUI(
     }
 
     private fun snapshotCurrentKeymap(width: Int, height: Int): KeymapProfile {
+        settingsOverlay?.updateProfileShortcuts(profile!!)
         val linesToParse = ArrayList<String?>()
         editorUiComponents.forEach { linesToParse.add(it.toConfigLine()) }
         MacroIdUtils.getLines(linesToParse, profile!!)
@@ -459,6 +460,9 @@ class EditorUI(
 
     private fun loadKeymap(profileToLoad: KeymapProfile? = null) {
         profile = profileToLoad ?: KeymapProfiles(context).getProfile(profileName, false)
+        settingsOverlay?.setProfileShortcuts(
+            profile?.takeIf { it.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV }?.waydroidShortcuts
+        )
 
         val (realWidth, realHeight) = getRealScreenDimensions()
         val targetWidth = if (keysContainerView.width > 0 && Math.abs(keysContainerView.width - realWidth) <= 200) realWidth.toFloat() else if (keysContainerView.width > 0) keysContainerView.width.toFloat() else realWidth.toFloat()
@@ -503,6 +507,7 @@ class EditorUI(
     private fun saveKeymap(widthOverride: Int? = null, heightOverride: Int? = null) {
         if (startMode == SHOW_KEYMAP_ONLY) return
 
+        settingsOverlay?.updateProfileShortcuts(profile ?: return)
         val linesToWrite = ArrayList<String?>()
 
         editorUiComponents.forEach { linesToWrite.add(it.toConfigLine()) }

@@ -23,7 +23,10 @@ import xtr.keymapper.databinding.KeymapEditorItemBinding
 import xtr.keymapper.databinding.KeymapEditorLayoutBinding
 import xtr.keymapper.databinding.SettingsBinding
 import xtr.keymapper.keymap.KeymapConfig
+import xtr.keymapper.keymap.KeymapProfile
 import xtr.keymapper.keymap.ProfileKeySemantics
+import xtr.keymapper.keymap.ProfileShortcut
+import xtr.keymapper.keymap.ProfileShortcuts
 import xtr.keymapper.server.RemoteServiceHelper
 
 class SettingsOverlay(
@@ -41,6 +44,7 @@ class SettingsOverlay(
     private var onCardItemSelectedListener: OnCardItemSelectedListener? = null
     internal var overlayWindow = false
     private var keyInFocus: View? = null
+    private var profileShortcuts: ProfileShortcuts? = null
 
     fun createView(inflater: LayoutInflater): ViewGroup {
         binding = KeymapEditorLayoutBinding.inflate(inflater)
@@ -99,10 +103,10 @@ class SettingsOverlay(
         binding.mouseDragToggle.isChecked = keymapConfig.ctrlDragMouseGesture
         binding.mouseWheelToggle.isChecked = keymapConfig.ctrlMouseWheelZoom
 
-        binding.mouseAimKeyGrave.isChecked = keymapConfig.keyGraveMouseAim
         binding.mouseAimRightClick.isChecked = keymapConfig.rightClickMouseAim
 
-        loadKeyboardShortcuts()
+        loadKeyboardShortcuts(ProfileShortcuts.fromSettings(keymapConfig))
+        loadModifierKeys()
         binding.launchEditor.setOnKeyListener(::onShortcutKeyPress)
         binding.pauseResume.setOnKeyListener(::onShortcutKeyPress)
         binding.switchProfile.setOnKeyListener(::onShortcutKeyPress)
@@ -202,7 +206,7 @@ class SettingsOverlay(
             }
             keymapConfig.showControls = settingsBinding.showControls.isChecked
             keymapConfig.showControlsOpacity = settingsBinding.showControlsOpacity.value
-            keymapConfig.applySharedPrefs()
+            keymapConfig.applySharedPrefs(saveShortcutKeys = profileShortcuts == null)
             RemoteServiceHelper.reloadKeymap(context)
         }
 
@@ -224,17 +228,41 @@ class SettingsOverlay(
         dialog.show()
     }
 
-    private fun loadKeyboardShortcuts() {
-        // Strips KEY_ from start
-        val removekeyPrefix = { key: String? -> if (key!!.length > 4) key.substring(4) else " " }
+    internal fun setProfileShortcuts(shortcuts: ProfileShortcuts?) {
+        if (shortcuts == null && profileShortcuts == null) return
+        profileShortcuts = shortcuts
+        loadKeyboardShortcuts(shortcuts ?: ProfileShortcuts.fromSettings(keymapConfig))
+    }
 
-        binding.pauseResume.setText(removekeyPrefix(keymapConfig.pauseResumeShortcutKey))
-        binding.launchEditor.setText(removekeyPrefix(keymapConfig.launchEditorShortcutKey))
-        binding.switchProfile.setText(removekeyPrefix(keymapConfig.switchProfileShortcutKey))
-        binding.mouseAimKey.setText(removekeyPrefix(keymapConfig.mouseAimShortcutKey))
-        binding.blockKeyboard.setText(removekeyPrefix(keymapConfig.blockKeyboardShortcutKey))
+    private fun loadKeyboardShortcuts(keys: ProfileShortcuts) {
+        shortcutFields().forEach { (shortcut, field) ->
+            field.setText(keys[shortcut]?.removePrefix("KEY_").orEmpty())
+        }
+        binding.mouseAimKeyGrave.isChecked = keys[ProfileShortcut.GRAVE_AIM] != null
+    }
 
-        loadModifierKeys()
+    private fun shortcutFields() = mapOf(
+        ProfileShortcut.PAUSE to binding.pauseResume,
+        ProfileShortcut.EDITOR to binding.launchEditor,
+        ProfileShortcut.SWITCH to binding.switchProfile,
+        ProfileShortcut.BLOCK to binding.blockKeyboard,
+        ProfileShortcut.AIM to binding.mouseAimKey
+    )
+
+    internal fun updateProfileShortcuts(profile: KeymapProfile) {
+        val previous = profileShortcuts ?: return
+        val keys = shortcutFields().mapValues { (shortcut, field) ->
+            val value = field.text.toString().trim()
+            when {
+                value.isEmpty() -> null
+                ProfileShortcuts.matches(shortcut, "KEY_$value") -> "KEY_$value"
+                else -> previous[shortcut]
+            }
+        }
+        val graveAim = if (binding.mouseAimKeyGrave.isChecked) {
+            previous[ProfileShortcut.GRAVE_AIM] ?: "KEY_GRAVE"
+        } else null
+        profile.waydroidShortcuts = ProfileShortcuts(keys + (ProfileShortcut.GRAVE_AIM to graveAim))
     }
 
     private fun loadModifierKeys() {
@@ -274,11 +302,14 @@ class SettingsOverlay(
     }
 
     private fun saveKeyboardShortcuts() {
-        keymapConfig.launchEditorShortcutKey = keyCodePrefix(binding.launchEditor)
-        keymapConfig.pauseResumeShortcutKey = keyCodePrefix(binding.pauseResume)
-        keymapConfig.switchProfileShortcutKey = keyCodePrefix(binding.switchProfile)
-        keymapConfig.mouseAimShortcutKey = keyCodePrefix(binding.mouseAimKey)
-        keymapConfig.blockKeyboardShortcutKey = keyCodePrefix(binding.blockKeyboard)
+        if (profileShortcuts == null) {
+            keymapConfig.launchEditorShortcutKey = keyCodePrefix(binding.launchEditor)
+            keymapConfig.pauseResumeShortcutKey = keyCodePrefix(binding.pauseResume)
+            keymapConfig.switchProfileShortcutKey = keyCodePrefix(binding.switchProfile)
+            keymapConfig.mouseAimShortcutKey = keyCodePrefix(binding.mouseAimKey)
+            keymapConfig.blockKeyboardShortcutKey = keyCodePrefix(binding.blockKeyboard)
+            keymapConfig.keyGraveMouseAim = binding.mouseAimKeyGrave.isChecked
+        }
 
         keymapConfig.launchEditorShortcutKeyModifier = binding.launchEditorModifier.text.toString()
         keymapConfig.pauseResumeShortcutKeyModifier = binding.pauseResumeModifier.text.toString()
@@ -303,7 +334,6 @@ class SettingsOverlay(
         keymapConfig.ctrlDragMouseGesture = binding.mouseDragToggle.isChecked
 
         keymapConfig.rightClickMouseAim = binding.mouseAimRightClick.isChecked
-        keymapConfig.keyGraveMouseAim = binding.mouseAimKeyGrave.isChecked
 
         val jitterVal = binding.sliderTouchJitter.value
         if (jitterVal > 0f) {
@@ -313,7 +343,7 @@ class SettingsOverlay(
             keymapConfig.touchJitter = false
         }
 
-        keymapConfig.applySharedPrefs()
+        keymapConfig.applySharedPrefs(saveShortcutKeys = profileShortcuts == null)
     }
 
     fun inflateMenuResource(startMode: Int, layoutInflater: LayoutInflater) {

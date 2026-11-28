@@ -265,23 +265,17 @@ class KeymapConfig : Parcelable {
         useShizuku = isShizukuMode
     }
 
-    fun applySharedPrefs() {
-        sharedPref!!.edit().putFloat("mouse_sensitivity_multiplier", mouseSensitivity!!)
+    fun applySharedPrefs(saveShortcutKeys: Boolean = true) {
+        val editor = sharedPref!!.edit().putFloat("mouse_sensitivity_multiplier", mouseSensitivity!!)
             .putFloat("scroll_speed_multiplier", scrollSpeed!!)
             .putBoolean("ctrl_mouse_wheel_zoom", ctrlMouseWheelZoom)
             .putBoolean("ctrl_drag_mouse_gesture", ctrlDragMouseGesture)
-            .putBoolean("key_grave_mouse_aim", keyGraveMouseAim)
             .putBoolean("right_click_mouse_aim", rightClickMouseAim)
             .putBoolean("mouse_aim_shortcut_toggle", mouseAimToggle)
             .putBoolean("disable_auto_profile", disableAutoProfiling)
             .putBoolean("editor_overlay", editorOverlay)
             .putBoolean("show_controls", showControls)
             .putFloat("show_controls_opacity", showControlsOpacity)
-            .putString("pause_resume_shortcut", pauseResumeShortcutKey)
-            .putString("launch_editor_shortcut", launchEditorShortcutKey)
-            .putString("switch_profile_shortcut", switchProfileShortcutKey)
-            .putString("block_keyboard_shortcut", blockKeyboardShortcutKey)
-            .putString("mouse_aim_shortcut", mouseAimShortcutKey)
             .putString("pause_resume_shortcut_modifier", pauseResumeShortcutKeyModifier)
             .putString("launch_editor_shortcut_modifier", launchEditorShortcutKeyModifier)
             .putString("switch_profile_shortcut_modifier", switchProfileShortcutKeyModifier)
@@ -294,7 +288,16 @@ class KeymapConfig : Parcelable {
             .putFloat("floating_keys_size", floatingKeysSize)
             .putBoolean("touch_jitter", touchJitter)
             .putFloat("touch_jitter_spread", touchJitterSpread)
-            .apply()
+        if (saveShortcutKeys) {
+            editor
+                .putBoolean("key_grave_mouse_aim", keyGraveMouseAim)
+                .putString("pause_resume_shortcut", pauseResumeShortcutKey)
+                .putString("launch_editor_shortcut", launchEditorShortcutKey)
+                .putString("switch_profile_shortcut", switchProfileShortcutKey)
+                .putString("block_keyboard_shortcut", blockKeyboardShortcutKey)
+                .putString("mouse_aim_shortcut", mouseAimShortcutKey)
+        }
+        editor.apply()
     }
 
     companion object {
