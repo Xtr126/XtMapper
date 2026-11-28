@@ -66,6 +66,7 @@ class TouchPointer : Service() {
     interface MainActivityCallback {
         fun updateCmdView1(line: String?)
         fun stopPointer()
+        fun showWaydroidCaptureFocusNotice()
     }
 
 
@@ -431,6 +432,16 @@ class TouchPointer : Service() {
             startService(intent)
         }
 
+        override fun onWaydroidCaptureFocusLost() {
+            mHandler.post {
+                if (activeInstance !== this@TouchPointer) return@post
+                waydroidCaptureFocusNoticePending = true
+                val activity = activityCallback
+                stopKeymapper()
+                activity?.showWaydroidCaptureFocusNotice()
+            }
+        }
+
         override fun alertMouseAimActivated() {
             mHandler.post {
                 Toast.makeText(
@@ -666,6 +677,8 @@ class TouchPointer : Service() {
         const val CHANNEL_ID: String = "pointer_service"
         const val DISPLAY_ID: String = "display_id"
         const val ACTION_STOP: String = "xtr.keymapper.action.STOP"
+
+        internal var waydroidCaptureFocusNoticePending = false
 
         var isRunning: Boolean by mutableStateOf(false)
             private set

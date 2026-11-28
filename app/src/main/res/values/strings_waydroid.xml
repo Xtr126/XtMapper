@@ -10,6 +10,8 @@
     <string name="waydroid_start_command">Run this command in a Linux host terminal while Waydroid is running. Keep the terminal open while using XtMapper.\n\n%1$s</string>
     <string name="waydroid_copy_command">Copy command</string>
     <string name="waydroid_waiting_for_command">Waiting for the Waydroid startup command</string>
+    <string name="waydroid_capture_focus_lost">Waydroid capture stopped</string>
+    <string name="waydroid_capture_focus_lost_message">The capture overlay lost keyboard focus. Start mapping again in XtMapper and keep the overlay focused while you play.</string>
     <string name="waydroid_capture_unavailable">Waydroid is connected. Keyboard and mouse mapping requires the debug build.</string>
     <string name="waydroid_profile_migration_required">Rebind a copy of this profile to use physical keys with Waydroid. The original profile stays available.</string>
     <string name="waydroid_profile_rebind">Rebind a copy</string>

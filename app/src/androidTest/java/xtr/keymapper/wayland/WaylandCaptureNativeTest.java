@@ -83,6 +83,8 @@ public final class WaylandCaptureNativeTest {
                     capture.setVisible(true, 7, false, 640, 480);
                     protocol.unlockPointer();
                     observer.awaitState(7, active);
+                    protocol.leaveKeyboard();
+                    observer.awaitState(7, active & ~WaylandCaptureNative.KEYBOARD_FOCUS);
 
                     capture.setVisible(false, 8, false, 0, 0);
                     protocol.hide();
@@ -221,6 +223,10 @@ public final class WaylandCaptureNativeTest {
             write(keyboard, 1, 1, surface, 0);
             write(pointer, 0, 1, surface, 320 * 256, 240 * 256);
             expectDefaultCursor();
+        }
+
+        void leaveKeyboard() throws IOException {
+            write(keyboard, 2, 2, surface);
         }
 
         void hide() throws IOException {

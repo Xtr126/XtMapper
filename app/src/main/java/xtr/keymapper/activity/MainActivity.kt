@@ -422,6 +422,19 @@ class MainActivity : AppCompatActivity() {
         ) XtLogger.enableFileLoggingAsync()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) showWaydroidCaptureFocusNotice()
+    }
+
+    private fun showWaydroidCaptureFocusNotice() {
+        if (!hasWindowFocus() || isFinishing || isDestroyed ||
+            !TouchPointer.waydroidCaptureFocusNoticePending
+        ) return
+        TouchPointer.waydroidCaptureFocusNoticePending = false
+        showAlertDialog(R.string.waydroid_capture_focus_lost, R.string.waydroid_capture_focus_lost_message, null, R.string.ok)
+    }
+
     fun stopPointer() {
         TouchPointer.activeInstance?.stopKeymapper()
         unbindTouchPointer()
@@ -836,6 +849,10 @@ class MainActivity : AppCompatActivity() {
 
         override fun stopPointer() {
             this@MainActivity.stopPointer()
+        }
+
+        override fun showWaydroidCaptureFocusNotice() {
+            this@MainActivity.showWaydroidCaptureFocusNotice()
         }
     }
 

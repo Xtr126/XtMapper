@@ -89,12 +89,13 @@ Android-to-host interface. [Contributor proposal](https://github.com/Xtr126/XtMa
 
 ## Overlay feedback follow-up
 
-Draw a capture indicator on the Wayland overlay so users can identify it while
-switching tasks. On KWin, reproduce Alt+Tab placing another application between
-Waydroid and the capture overlay. Evaluate pausing and hiding capture after an
-unexpected keyboard focus loss, releasing held input, and showing an alert with
-an explicit resume action that does not steal focus from the newly selected
-window. Cover startup focus changes and the existing editor pause/resume flow.
+Wayland reports keyboard focus loss without identifying the shortcut that
+caused it. If an active, mapped capture loses keyboard focus, XtMapper stops
+capture and releases held input. The explanation appears in XtMapper when
+its activity has focus. Start mapping again to resume. Verify this with KWin
+Alt+Tab and verify that editor pause and resume still work independently.
+
+Drawing a visible capture indicator on the overlay is a follow-up.
 
 ## Context and evidence
 

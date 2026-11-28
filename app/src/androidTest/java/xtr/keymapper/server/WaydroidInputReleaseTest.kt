@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -14,8 +15,23 @@ import xtr.keymapper.IRemoteServiceCallback
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfile
 import xtr.keymapper.keymap.KeymapProfiles
+import xtr.keymapper.wayland.WaylandCaptureNative
 
 class WaydroidInputReleaseTest {
+    @Test
+    fun onlyKeyboardFocusLossOnAMappedSessionStopsCapture() {
+        val mapped = WaylandCaptureNative.CONNECTED or WaylandCaptureNative.MAPPED
+        val pointer = WaylandCaptureNative.POINTER_FOCUS
+        val keyboard = WaylandCaptureNative.KEYBOARD_FOCUS
+        val focused = mapped or pointer or keyboard
+
+        assertTrue(lostWaydroidKeyboardFocus(focused, mapped or pointer))
+        assertFalse(lostWaydroidKeyboardFocus(focused, mapped or keyboard))
+        assertFalse(lostWaydroidKeyboardFocus(mapped, mapped or pointer))
+        assertFalse(lostWaydroidKeyboardFocus(focused, WaylandCaptureNative.CONNECTED))
+        assertFalse(lostWaydroidKeyboardFocus(focused, 0))
+    }
+
     @Test
     fun capturedKeysDriveTapAndDpadWithoutAnEvdevGrab() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

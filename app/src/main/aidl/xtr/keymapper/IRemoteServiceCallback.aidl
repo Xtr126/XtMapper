@@ -15,4 +15,5 @@ interface IRemoteServiceCallback {
     void setCursorX(int x);
     void setCursorY(int y);
     void alertKeyboardBlocked(boolean blocked);
+    void onWaydroidCaptureFocusLost();
 }

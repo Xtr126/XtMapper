@@ -264,10 +264,22 @@ class RemoteService @JvmOverloads constructor(
                         waylandState = state
                         Log.i(TAG, "Wayland capture generation=$generation state=$state")
                         val lost = previous and state.inv()
+                        val service = mInputService.get()
+                        if (service != null && !service.stopEvents &&
+                            lostWaydroidKeyboardFocus(previous, state)
+                        ) {
+                            stopServer(exitProcess = false)
+                            try {
+                                service.callback.onWaydroidCaptureFocusLost()
+                            } catch (e: RemoteException) {
+                                XtLogger.warn(TAG, "Client disconnected after Waydroid focus loss", e)
+                            }
+                            return@post
+                        }
                         val lostRequestedLock = waylandWantsLock &&
                             lost and WaylandCaptureNative.POINTER_LOCKED != 0
                         if (lost and WAYLAND_INPUT_FOCUS != 0 || lostRequestedLock) {
-                            mInputService.get()?.releaseWaylandEvents()
+                            service?.releaseWaylandEvents()
                             if (waylandWantsLock && state and WaylandCaptureNative.MAPPED != 0) {
                                 waylandWantsLock = false
                                 waylandCapture?.setVisible(true, generation, false, waylandWidth, waylandHeight)
@@ -934,8 +946,8 @@ class RemoteService @JvmOverloads constructor(
     }
 
     companion object {
-        // Keep the version distinct from APKs predating the Waydroid profile parcel fields.
-        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_000
+        // Keep the version distinct from daemons without the capture focus callback.
+        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_001
         const val TAG = "xtmapper-server"
         private const val WAYLAND_INPUT_FOCUS = WaylandCaptureNative.MAPPED or
             WaylandCaptureNative.KEYBOARD_FOCUS or WaylandCaptureNative.POINTER_FOCUS
@@ -951,4 +963,11 @@ class RemoteService @JvmOverloads constructor(
             System.loadLibrary("keyboard_grab")
         }
     }
+}
+
+internal fun lostWaydroidKeyboardFocus(previous: Int, current: Int): Boolean {
+    val mappedSession = WaylandCaptureNative.CONNECTED or WaylandCaptureNative.MAPPED
+    val keyboardFocus = WaylandCaptureNative.KEYBOARD_FOCUS
+    return previous and (mappedSession or keyboardFocus) == (mappedSession or keyboardFocus) &&
+        current and mappedSession == mappedSession && current and keyboardFocus == 0
 }
