@@ -38,6 +38,12 @@ internal class ProfileKeyMigration(
         return true
     }
 
+    fun keepUnchangedBindings() {
+        bindings.forEachIndexed { index, binding ->
+            if (index !in replacements) bind(index, binding.original)
+        }
+    }
+
     fun buildCopy(): Set<String>? {
         if (replacements.size != bindings.size) return null
         val edits = slots.withIndex().groupBy { it.value.line }

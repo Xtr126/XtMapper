@@ -46,6 +46,22 @@ class ProfileKeyMigrationTest {
     }
 
     @Test
+    fun keepsSupportedRemainingBindingsAndPreservesExplicitRebindings() {
+        val source = setOf("KEY_A 10 20 0", "KEY_D 30 40 0")
+        val migration = ProfileKeyMigration(source, ProfileShortcuts(emptyMap()))
+        assertTrue(migration.bind(0, "KEY_Q"))
+        migration.keepUnchangedBindings()
+
+        val copy = KeymapProfiles.parse(migration.buildCopy())
+        assertEquals(setOf("KEY_Q", "KEY_D"), copy.keys.map { it.code }.toSet())
+        assertTrue(copy.isNativeWaylandReady())
+
+        val unsupported = ProfileKeyMigration(setOf("KEY_UNKNOWN_LABEL 10 20 0"), ProfileShortcuts(emptyMap()))
+        unsupported.keepUnchangedBindings()
+        assertNull(unsupported.buildCopy())
+    }
+
+    @Test
     fun rebindsEachKeyboardCategoryAndCopiesOtherLines() {
         val untouched = setOf(
             "APPLICATION xtr.keymapper.test",

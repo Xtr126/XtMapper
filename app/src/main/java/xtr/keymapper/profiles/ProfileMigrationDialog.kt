@@ -43,6 +43,11 @@ internal object ProfileMigrationDialog {
         val status = TextView(context).apply { setText(R.string.waydroid_profile_copy_instructions) }
         content.addView(name)
         content.addView(status)
+        val keepBindings = Button(context).apply {
+            isAllCaps = false
+            setText(R.string.waydroid_profile_keep_bindings)
+        }
+        content.addView(keepBindings)
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.waydroid_profile_copy_title)
             .setView(scroll)
@@ -51,15 +56,20 @@ internal object ProfileMigrationDialog {
             .create()
         var activeIndex: Int? = null
         var finishBinding: (() -> Unit)? = null
-        migration.bindings.forEachIndexed { index, binding ->
-            Button(context).apply {
+        val refreshBindings = migration.bindings.mapIndexed { index, binding ->
+            with(Button(context)) {
                 isAllCaps = false
                 val label = context.getString(binding.title())
                 fun showBinding() {
-                    text = context.getString(
-                        R.string.waydroid_profile_binding, label, binding.original,
-                        migration.replacement(index) ?: context.getString(R.string.waydroid_profile_unresolved)
-                    )
+                    val replacement = migration.replacement(index)
+                    text = if (replacement == binding.original) {
+                        context.getString(R.string.waydroid_profile_binding_kept, label, replacement)
+                    } else {
+                        context.getString(
+                            R.string.waydroid_profile_binding, label, binding.original,
+                            replacement ?: context.getString(R.string.waydroid_profile_unresolved)
+                        )
+                    }
                 }
                 showBinding()
                 setOnClickListener {
@@ -71,7 +81,14 @@ internal object ProfileMigrationDialog {
                     text = context.getString(R.string.waydroid_profile_press_key, label, binding.original)
                 }
                 content.addView(this)
+                ::showBinding
             }
+        }
+        keepBindings.setOnClickListener {
+            migration.keepUnchangedBindings()
+            activeIndex = null
+            finishBinding = null
+            refreshBindings.forEach { it() }
         }
         dialog.setOnKeyListener { _, _, event ->
             val index = activeIndex ?: return@setOnKeyListener false

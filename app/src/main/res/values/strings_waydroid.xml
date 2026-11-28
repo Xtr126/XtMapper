@@ -15,9 +15,11 @@
     <string name="waydroid_profile_rebind">Rebind a copy</string>
     <string name="waydroid_profile_copy_title">Rebind a copy for Waydroid</string>
     <string name="waydroid_profile_copy_name">%1$s (Waydroid)</string>
-    <string name="waydroid_profile_copy_instructions">Select each binding, then press and release the physical key you want. Review the replacements before saving the copy.</string>
+    <string name="waydroid_profile_copy_instructions">Select a binding and press the physical key you want. If the existing labels match the physical keys you want, keep those bindings and review the copy before saving.</string>
+    <string name="waydroid_profile_keep_bindings">Keep remaining key bindings</string>
     <string name="waydroid_profile_save_copy">Save copy</string>
     <string name="waydroid_profile_binding">%1$s · %2$s → %3$s</string>
+    <string name="waydroid_profile_binding_kept">%1$s · %2$s</string>
     <string name="waydroid_profile_unresolved">Unresolved</string>
     <string name="waydroid_profile_press_key">Press and release the key for %1$s (%2$s).</string>
     <string name="waydroid_profile_no_scan_code">This input has no supported physical key code. Try a hardware keyboard key.</string>
