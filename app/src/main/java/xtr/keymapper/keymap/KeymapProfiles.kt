@@ -3,6 +3,7 @@ package xtr.keymapper.keymap
 import android.content.Context
 import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
+import xtr.keymapper.R
 import xtr.keymapper.keymap.element.Camera
 import xtr.keymapper.keymap.element.Dpad
 import xtr.keymapper.keymap.element.Key
@@ -230,6 +231,32 @@ class KeymapProfiles @JvmOverloads constructor(
 
     fun getProfile(lines: Set<String>?): KeymapProfile = parse(lines)
 
+    internal enum class MigrationSaveResult { SAVED, INVALID_NAME, NAME_EXISTS, SOURCE_CHANGED }
+
+    internal fun availableMigrationCopyName(baseName: String): String {
+        var candidate = baseName
+        var number = 2
+        while (sharedPref.contains(candidate)) {
+            candidate = context.getString(R.string.waydroid_profile_copy_numbered_name, baseName, number++)
+        }
+        return candidate
+    }
+
+    internal fun saveMigrationCopy(
+        sourceName: String,
+        sourceLines: Set<String>,
+        copyName: String,
+        copyLines: Set<String>
+    ): MigrationSaveResult {
+        if (copyName.isBlank() || copyName == KEY_LAST_SELECTED_PROFILE ||
+            copyName.startsWith("designated_profile_")
+        ) return MigrationSaveResult.INVALID_NAME
+        if (sharedPref.contains(copyName)) return MigrationSaveResult.NAME_EXISTS
+        if (sharedPref.getStringSet(sourceName, null) != sourceLines) return MigrationSaveResult.SOURCE_CHANGED
+        sharedPref.edit().putStringSet(copyName, copyLines).apply()
+        return MigrationSaveResult.SAVED
+    }
+
     companion object {
         const val MOUSE_RIGHT = "MOUSE_RIGHT"
         const val KEY_LAST_SELECTED_PROFILE = "last_selected_profile"
@@ -238,6 +265,12 @@ class KeymapProfiles @JvmOverloads constructor(
         fun parse(lines: Set<String>?): KeymapProfile {
             val profile = KeymapProfile()
             profile.disabled = true
+            profile.keySemantics = ProfileKeySemantics.parse(
+                lines?.singleOrNull { it.startsWith(ProfileKeySemantics.TAG) }
+            )
+            if (profile.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV) {
+                profile.waydroidShortcuts = ProfileShortcuts.parse(lines.orEmpty())
+            }
             lines?.forEach { line ->
 
                 val data = line.split("\\s+".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray() // Split a String like KEY_G 760.86346 426.18607
@@ -286,7 +319,7 @@ class KeymapProfiles @JvmOverloads constructor(
                         if (ShiftKey.isValidData(data)) profile.shiftKeys.add(ShiftKey(data))
 
                     Camera.TAG ->
-                        if (data.size >= 4)
+                        if (data.size >= 6)
                             profile.camera = Camera(data)
 
                     MouseWalk.TAG ->

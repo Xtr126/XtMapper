@@ -38,6 +38,12 @@ class DpadHandler(
 
     private lateinit var input: IInputInterface
     private var lastEvent: Long = 0
+    private val injectionLock = Any()
+    private var generation = 0
+
+    internal fun cancelPendingEvents() {
+        synchronized(injectionLock) { generation++ }
+    }
 
     private class DpadEvent(val x: Float, val y: Float, val action: Int)
 
@@ -75,8 +81,13 @@ class DpadHandler(
     private fun sendDpadEvent(event: DpadEvent) {
         val now = SystemClock.uptimeMillis()
 
+        val pendingGeneration = synchronized(injectionLock) { generation }
         val sendEvent = Runnable {
-            input.injectEvent(event.x, event.y, event.action, pointerId)
+            synchronized(injectionLock) {
+                if (generation == pendingGeneration) {
+                    input.injectEvent(event.x, event.y, event.action, pointerId)
+                }
+            }
         }
         if ((now - lastEvent) >= delayMillis) mHandler!!.postDelayed(sendEvent, delayMillis.toLong())
         else mHandler!!.postDelayed(sendEvent, delayMillis * 2L)

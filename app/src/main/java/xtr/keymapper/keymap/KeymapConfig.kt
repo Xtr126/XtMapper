@@ -5,6 +5,7 @@ import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
 import android.os.Parcel
 import android.os.Parcelable
+import xtr.keymapper.Environment
 
 class KeymapConfig : Parcelable {
 
@@ -36,6 +37,9 @@ class KeymapConfig : Parcelable {
 
     @JvmField
     var keyGraveMouseAim = false
+
+    internal var graveMouseAimShortcutKey = "KEY_GRAVE"
+    internal var usePhysicalWaylandShortcuts = false
 
     @JvmField
     var disableAutoProfiling = false
@@ -102,10 +106,13 @@ class KeymapConfig : Parcelable {
     var inputMode = MODE_ROOT
 
     val isShizukuMode: Boolean
-        get() = inputMode == MODE_SHIZUKU || useShizuku
+        get() = inputMode == MODE_SHIZUKU
+
+    val isWaydroidMode: Boolean
+        get() = inputMode == MODE_WAYDROID
 
     val isRootMode: Boolean
-        get() = !isShizukuMode
+        get() = inputMode == MODE_ROOT
 
     constructor(context: Context?) {
         if (context != null) {
@@ -207,6 +214,12 @@ class KeymapConfig : Parcelable {
         return 0
     }
 
+    internal fun selectInputMode(mode: Int) {
+        inputMode = mode
+        useShizuku = isShizukuMode
+        sharedPref!!.edit().putInt("input_mode", mode).putBoolean("use_shizuku", useShizuku).apply()
+    }
+
     private fun loadSharedPrefs() {
         val sharedPref = this.sharedPref!!
         mouseSensitivity = sharedPref.getFloat("mouse_sensitivity_multiplier", 1f)
@@ -215,7 +228,6 @@ class KeymapConfig : Parcelable {
         ctrlDragMouseGesture = sharedPref.getBoolean("ctrl_drag_mouse_gesture", true)
         mouseAimToggle = sharedPref.getBoolean("mouse_aim_shortcut_toggle", true)
         disableAutoProfiling = sharedPref.getBoolean("disable_auto_profile", true)
-        useShizuku = sharedPref.getBoolean("use_shizuku", false)
         editorOverlay = sharedPref.getBoolean("editor_overlay", false)
 
         showControls = sharedPref.getBoolean("show_controls", false)
@@ -245,27 +257,25 @@ class KeymapConfig : Parcelable {
         touchJitterSpread = sharedPref.getFloat("touch_jitter_spread", 15f)
         shiftTransitionMs = sharedPref.getInt("shift_transition_ms", 100)
         blockKeyboardInput = sharedPref.getBoolean("block_keyboard_input", false)
-        inputMode = sharedPref.getInt("input_mode", if (useShizuku) MODE_SHIZUKU else MODE_ROOT)
+        inputMode = resolveInputMode(
+            sharedPref.getInt("input_mode", -1),
+            sharedPref.getBoolean("use_shizuku", false),
+            Environment.isWaydroid,
+        )
+        useShizuku = isShizukuMode
     }
 
-    fun applySharedPrefs() {
-        sharedPref!!.edit().putFloat("mouse_sensitivity_multiplier", mouseSensitivity!!)
+    fun applySharedPrefs(saveShortcutKeys: Boolean = true) {
+        val editor = sharedPref!!.edit().putFloat("mouse_sensitivity_multiplier", mouseSensitivity!!)
             .putFloat("scroll_speed_multiplier", scrollSpeed!!)
             .putBoolean("ctrl_mouse_wheel_zoom", ctrlMouseWheelZoom)
             .putBoolean("ctrl_drag_mouse_gesture", ctrlDragMouseGesture)
-            .putBoolean("key_grave_mouse_aim", keyGraveMouseAim)
             .putBoolean("right_click_mouse_aim", rightClickMouseAim)
             .putBoolean("mouse_aim_shortcut_toggle", mouseAimToggle)
             .putBoolean("disable_auto_profile", disableAutoProfiling)
-            .putBoolean("use_shizuku", useShizuku)
             .putBoolean("editor_overlay", editorOverlay)
             .putBoolean("show_controls", showControls)
             .putFloat("show_controls_opacity", showControlsOpacity)
-            .putString("pause_resume_shortcut", pauseResumeShortcutKey)
-            .putString("launch_editor_shortcut", launchEditorShortcutKey)
-            .putString("switch_profile_shortcut", switchProfileShortcutKey)
-            .putString("block_keyboard_shortcut", blockKeyboardShortcutKey)
-            .putString("mouse_aim_shortcut", mouseAimShortcutKey)
             .putString("pause_resume_shortcut_modifier", pauseResumeShortcutKeyModifier)
             .putString("launch_editor_shortcut_modifier", launchEditorShortcutKeyModifier)
             .putString("switch_profile_shortcut_modifier", switchProfileShortcutKeyModifier)
@@ -278,13 +288,29 @@ class KeymapConfig : Parcelable {
             .putFloat("floating_keys_size", floatingKeysSize)
             .putBoolean("touch_jitter", touchJitter)
             .putFloat("touch_jitter_spread", touchJitterSpread)
-            .putInt("input_mode", inputMode)
-            .apply()
+        if (saveShortcutKeys) {
+            editor
+                .putBoolean("key_grave_mouse_aim", keyGraveMouseAim)
+                .putString("pause_resume_shortcut", pauseResumeShortcutKey)
+                .putString("launch_editor_shortcut", launchEditorShortcutKey)
+                .putString("switch_profile_shortcut", switchProfileShortcutKey)
+                .putString("block_keyboard_shortcut", blockKeyboardShortcutKey)
+                .putString("mouse_aim_shortcut", mouseAimShortcutKey)
+        }
+        editor.apply()
     }
 
     companion object {
         const val MODE_ROOT = 0
         const val MODE_SHIZUKU = 1
+        const val MODE_WAYDROID = 2
+
+        internal fun resolveInputMode(storedMode: Int, legacyShizuku: Boolean, isWaydroid: Boolean): Int = when {
+            storedMode == MODE_ROOT || storedMode == MODE_WAYDROID -> storedMode
+            isWaydroid -> MODE_WAYDROID
+            storedMode == MODE_SHIZUKU || legacyShizuku -> MODE_SHIZUKU
+            else -> MODE_ROOT
+        }
 
         const val KEY_CTRL = "Ctrl"
         const val KEY_ALT = "Alt"

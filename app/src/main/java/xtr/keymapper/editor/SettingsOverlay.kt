@@ -17,14 +17,23 @@ import androidx.core.view.MenuItemCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import xtr.keymapper.Environment
 import xtr.keymapper.R
 import xtr.keymapper.databinding.KeymapEditorItemBinding
 import xtr.keymapper.databinding.KeymapEditorLayoutBinding
 import xtr.keymapper.databinding.SettingsBinding
 import xtr.keymapper.keymap.KeymapConfig
+import xtr.keymapper.keymap.KeymapProfile
+import xtr.keymapper.keymap.ProfileKeySemantics
+import xtr.keymapper.keymap.ProfileShortcut
+import xtr.keymapper.keymap.ProfileShortcuts
 import xtr.keymapper.server.RemoteServiceHelper
 
-class SettingsOverlay(private val context: Context, private val startMode: Int) {
+class SettingsOverlay(
+    private val context: Context,
+    private val startMode: Int,
+    private val usesPhysicalKeys: () -> Boolean = { false },
+) {
 
     private val keymapConfig = KeymapConfig(context)
 
@@ -35,6 +44,7 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
     private var onCardItemSelectedListener: OnCardItemSelectedListener? = null
     internal var overlayWindow = false
     private var keyInFocus: View? = null
+    private var profileShortcuts: ProfileShortcuts? = null
 
     fun createView(inflater: LayoutInflater): ViewGroup {
         binding = KeymapEditorLayoutBinding.inflate(inflater)
@@ -93,15 +103,15 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
         binding.mouseDragToggle.isChecked = keymapConfig.ctrlDragMouseGesture
         binding.mouseWheelToggle.isChecked = keymapConfig.ctrlMouseWheelZoom
 
-        binding.mouseAimKeyGrave.isChecked = keymapConfig.keyGraveMouseAim
         binding.mouseAimRightClick.isChecked = keymapConfig.rightClickMouseAim
 
-        loadKeyboardShortcuts()
-        binding.launchEditor.setOnKeyListener(::onKeyboardKeyPress)
-        binding.pauseResume.setOnKeyListener(::onKeyboardKeyPress)
-        binding.switchProfile.setOnKeyListener(::onKeyboardKeyPress)
-        binding.mouseAimKey.setOnKeyListener(::onKeyboardKeyPress)
-        binding.blockKeyboard.setOnKeyListener(::onKeyboardKeyPress)
+        loadKeyboardShortcuts(ProfileShortcuts.fromSettings(keymapConfig))
+        loadModifierKeys()
+        binding.launchEditor.setOnKeyListener(::onShortcutKeyPress)
+        binding.pauseResume.setOnKeyListener(::onShortcutKeyPress)
+        binding.switchProfile.setOnKeyListener(::onShortcutKeyPress)
+        binding.mouseAimKey.setOnKeyListener(::onShortcutKeyPress)
+        binding.blockKeyboard.setOnKeyListener(::onShortcutKeyPress)
         binding.blockKeyboardRow.visibility = if (keymapConfig.isRootMode) View.VISIBLE else View.GONE
 
         binding.mouseAimKey.setOnGenericMotionListener(::onMouseClick)
@@ -144,6 +154,9 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
 
         settingsBinding.autoProfileSwitch.isChecked = keymapConfig.disableAutoProfiling
         settingsBinding.useShizuku.isChecked = keymapConfig.isShizukuMode
+        val initialMode = keymapConfig.inputMode
+        val showShizuku = !Environment.isWaydroid && !keymapConfig.isWaydroidMode
+        settingsBinding.useShizuku.visibility = if (showShizuku) View.VISIBLE else View.GONE
         settingsBinding.editorOverlay.isChecked = keymapConfig.editorOverlay
 
         val isRoot = keymapConfig.isRootMode
@@ -169,10 +182,17 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
 
         val saveSettings = {
             keymapConfig.disableAutoProfiling = settingsBinding.autoProfileSwitch.isChecked
-            val shizuku = settingsBinding.useShizuku.isChecked
-            keymapConfig.useShizuku = shizuku
-            keymapConfig.inputMode = if (shizuku) KeymapConfig.MODE_SHIZUKU else KeymapConfig.MODE_ROOT
-            keymapConfig.blockKeyboardInput = !shizuku && settingsBinding.blockKeyboardInput.isChecked
+            if (showShizuku) {
+                val shizuku = settingsBinding.useShizuku.isChecked
+                val nextMode = if (shizuku) KeymapConfig.MODE_SHIZUKU else KeymapConfig.MODE_ROOT
+                if (nextMode != initialMode && KeymapConfig(context).inputMode == initialMode) {
+                    keymapConfig.selectInputMode(nextMode)
+                }
+            }
+            if (!keymapConfig.isWaydroidMode) {
+                keymapConfig.blockKeyboardInput =
+                    !keymapConfig.isShizukuMode && settingsBinding.blockKeyboardInput.isChecked
+            }
             keymapConfig.editorOverlay = settingsBinding.editorOverlay.isChecked
             keymapConfig.touchJitter = settingsBinding.touchJitterSwitch.isChecked
             keymapConfig.touchJitterSpread = settingsBinding.touchJitterSpread.value
@@ -186,7 +206,7 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
             }
             keymapConfig.showControls = settingsBinding.showControls.isChecked
             keymapConfig.showControlsOpacity = settingsBinding.showControlsOpacity.value
-            keymapConfig.applySharedPrefs()
+            keymapConfig.applySharedPrefs(saveShortcutKeys = profileShortcuts == null)
             RemoteServiceHelper.reloadKeymap(context)
         }
 
@@ -208,17 +228,41 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
         dialog.show()
     }
 
-    private fun loadKeyboardShortcuts() {
-        // Strips KEY_ from start
-        val removekeyPrefix = { key: String? -> if (key!!.length > 4) key.substring(4) else " " }
+    internal fun setProfileShortcuts(shortcuts: ProfileShortcuts?) {
+        if (shortcuts == null && profileShortcuts == null) return
+        profileShortcuts = shortcuts
+        loadKeyboardShortcuts(shortcuts ?: ProfileShortcuts.fromSettings(keymapConfig))
+    }
 
-        binding.pauseResume.setText(removekeyPrefix(keymapConfig.pauseResumeShortcutKey))
-        binding.launchEditor.setText(removekeyPrefix(keymapConfig.launchEditorShortcutKey))
-        binding.switchProfile.setText(removekeyPrefix(keymapConfig.switchProfileShortcutKey))
-        binding.mouseAimKey.setText(removekeyPrefix(keymapConfig.mouseAimShortcutKey))
-        binding.blockKeyboard.setText(removekeyPrefix(keymapConfig.blockKeyboardShortcutKey))
+    private fun loadKeyboardShortcuts(keys: ProfileShortcuts) {
+        shortcutFields().forEach { (shortcut, field) ->
+            field.setText(keys[shortcut]?.removePrefix("KEY_").orEmpty())
+        }
+        binding.mouseAimKeyGrave.isChecked = keys[ProfileShortcut.GRAVE_AIM] != null
+    }
 
-        loadModifierKeys()
+    private fun shortcutFields() = mapOf(
+        ProfileShortcut.PAUSE to binding.pauseResume,
+        ProfileShortcut.EDITOR to binding.launchEditor,
+        ProfileShortcut.SWITCH to binding.switchProfile,
+        ProfileShortcut.BLOCK to binding.blockKeyboard,
+        ProfileShortcut.AIM to binding.mouseAimKey
+    )
+
+    internal fun updateProfileShortcuts(profile: KeymapProfile) {
+        val previous = profileShortcuts ?: return
+        val keys = shortcutFields().mapValues { (shortcut, field) ->
+            val value = field.text.toString().trim()
+            when {
+                value.isEmpty() -> null
+                ProfileShortcuts.matches(shortcut, "KEY_$value") -> "KEY_$value"
+                else -> previous[shortcut]
+            }
+        }
+        val graveAim = if (binding.mouseAimKeyGrave.isChecked) {
+            previous[ProfileShortcut.GRAVE_AIM] ?: "KEY_GRAVE"
+        } else null
+        profile.waydroidShortcuts = ProfileShortcuts(keys + (ProfileShortcut.GRAVE_AIM to graveAim))
     }
 
     private fun loadModifierKeys() {
@@ -258,11 +302,14 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
     }
 
     private fun saveKeyboardShortcuts() {
-        keymapConfig.launchEditorShortcutKey = keyCodePrefix(binding.launchEditor)
-        keymapConfig.pauseResumeShortcutKey = keyCodePrefix(binding.pauseResume)
-        keymapConfig.switchProfileShortcutKey = keyCodePrefix(binding.switchProfile)
-        keymapConfig.mouseAimShortcutKey = keyCodePrefix(binding.mouseAimKey)
-        keymapConfig.blockKeyboardShortcutKey = keyCodePrefix(binding.blockKeyboard)
+        if (profileShortcuts == null) {
+            keymapConfig.launchEditorShortcutKey = keyCodePrefix(binding.launchEditor)
+            keymapConfig.pauseResumeShortcutKey = keyCodePrefix(binding.pauseResume)
+            keymapConfig.switchProfileShortcutKey = keyCodePrefix(binding.switchProfile)
+            keymapConfig.mouseAimShortcutKey = keyCodePrefix(binding.mouseAimKey)
+            keymapConfig.blockKeyboardShortcutKey = keyCodePrefix(binding.blockKeyboard)
+            keymapConfig.keyGraveMouseAim = binding.mouseAimKeyGrave.isChecked
+        }
 
         keymapConfig.launchEditorShortcutKeyModifier = binding.launchEditorModifier.text.toString()
         keymapConfig.pauseResumeShortcutKeyModifier = binding.pauseResumeModifier.text.toString()
@@ -287,7 +334,6 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
         keymapConfig.ctrlDragMouseGesture = binding.mouseDragToggle.isChecked
 
         keymapConfig.rightClickMouseAim = binding.mouseAimRightClick.isChecked
-        keymapConfig.keyGraveMouseAim = binding.mouseAimKeyGrave.isChecked
 
         val jitterVal = binding.sliderTouchJitter.value
         if (jitterVal > 0f) {
@@ -297,7 +343,7 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
             keymapConfig.touchJitter = false
         }
 
-        keymapConfig.applySharedPrefs()
+        keymapConfig.applySharedPrefs(saveShortcutKeys = profileShortcuts == null)
     }
 
     fun inflateMenuResource(startMode: Int, layoutInflater: LayoutInflater) {
@@ -358,18 +404,30 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
 
     fun onUnRegisterKeyEventListener() {
         // Accept key events from View
-        binding.launchEditor.setOnKeyListener(::onKeyboardKeyPress)
-        binding.pauseResume.setOnKeyListener(::onKeyboardKeyPress)
-        binding.switchProfile.setOnKeyListener(::onKeyboardKeyPress)
-        binding.mouseAimKey.setOnKeyListener(::onKeyboardKeyPress)
-        binding.blockKeyboard.setOnKeyListener(::onKeyboardKeyPress)
+        binding.launchEditor.setOnKeyListener(::onShortcutKeyPress)
+        binding.pauseResume.setOnKeyListener(::onShortcutKeyPress)
+        binding.switchProfile.setOnKeyListener(::onShortcutKeyPress)
+        binding.mouseAimKey.setOnKeyListener(::onShortcutKeyPress)
+        binding.blockKeyboard.setOnKeyListener(::onShortcutKeyPress)
     }
 
     fun onKey(key: String?) {
         (keyInFocus as EditText?)?.setText(key)
     }
 
+    private fun onShortcutKeyPress(view: View, keyCode: Int, event: KeyEvent): Boolean {
+        if (!usesPhysicalKeys()) return onKeyboardKeyPress(view, keyCode, event)
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val key = ProfileKeySemantics.physicalKey(event.scanCode) ?: return false
+        (view as EditText).setText(key.removePrefix("KEY_"))
+        return true
+    }
+
     private fun focusKey(v: View, keyCode: Int, event: KeyEvent): Boolean {
+        if (usesPhysicalKeys() && onShortcutKeyPress(v, keyCode, event)) {
+            keyInFocus = null
+            return true
+        }
         keyInFocus = v
         return true
     }

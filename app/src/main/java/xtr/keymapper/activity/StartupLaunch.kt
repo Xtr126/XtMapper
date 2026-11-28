@@ -13,6 +13,18 @@ internal object StartupLaunch {
             authenticatedShellLaunch && it in availableProfiles
         }
 
+    /** Remembers a launch candidate across recreation while Binder verification is pending. */
+    fun pendingShellProfile(
+        authenticatedShellLaunch: Boolean,
+        awaitingWaydroidVerification: Boolean,
+        availableProfiles: Set<String>,
+        isRecreation: Boolean,
+        savedProfile: String?,
+    ): String? {
+        val candidate = shellProfile(authenticatedShellLaunch || awaitingWaydroidVerification, availableProfiles)
+        return if (isRecreation) savedProfile?.takeIf { it == candidate } else candidate
+    }
+
     fun autoStartProfile(authenticatedShellLaunch: Boolean, availableProfiles: Set<String>): String? =
         shellProfile(authenticatedShellLaunch, availableProfiles)
 }

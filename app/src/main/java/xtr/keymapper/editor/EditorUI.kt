@@ -43,6 +43,7 @@ import xtr.keymapper.editor.component.RightClick
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfile
 import xtr.keymapper.keymap.KeymapProfiles
+import xtr.keymapper.keymap.ProfileKeySemantics
 import xtr.keymapper.log.XtLogger
 import xtr.keymapper.macro.MacroIdUtils
 import xtr.keymapper.macro.MacroStatus
@@ -89,7 +90,7 @@ class EditorUI(
 
         if (startMode != SHOW_KEYMAP_ONLY) {
             context.stopService(Intent(context, ShowKeymapService::class.java))
-            settingsOverlay = SettingsOverlay(context, startMode)
+            settingsOverlay = SettingsOverlay(context, startMode) { profile?.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV }
             mainView = settingsOverlay.createView(layoutInflater)
             keysContainerView = settingsOverlay.binding.keyContainer
 
@@ -251,7 +252,11 @@ class EditorUI(
 
     fun onKey(keyCode: Int, event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
-        val key = KeyUtils.resolveKeyName(keyCode, event) ?: return false
+        val key = if (profile?.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV) {
+            ProfileKeySemantics.physicalKey(event.scanCode)?.removePrefix("KEY_")
+        } else {
+            KeyUtils.resolveKeyName(keyCode, event)
+        } ?: return false
         if (macroDialog != null) {
             macroDialog!!.onKey(key)
             return true
@@ -279,12 +284,15 @@ class EditorUI(
 
         // Incoming calls are not guaranteed to be executed on the main thread
         mHandler.post {
-            if (macroDialog != null) macroDialog!!.onKey(key)
-            else if (keyInFocus != null) {
-                keyInFocus!!.setText(key)
-                keyInFocus = null
+            // Physical profiles use Android hardware scan codes in the editor.
+            if (profile?.keySemantics != ProfileKeySemantics.PHYSICAL_EVDEV) {
+                if (macroDialog != null) macroDialog!!.onKey(key)
+                else if (keyInFocus != null) {
+                    keyInFocus!!.setText(key)
+                    keyInFocus = null
+                }
             }
-            settingsOverlay!!.onKey(key)
+            settingsOverlay?.onKey(key)
         }
     }
 
@@ -364,8 +372,8 @@ class EditorUI(
     fun closeEditor() {
         if (startMode == START_EDITOR) saveKeymap()
         if (startMode != SHOW_KEYMAP_ONLY) {
-            unregisterOnKeyEventListener()
             settingsOverlay!!.onDestroyView()
+            unregisterOnKeyEventListener()
 
             removeView(mainView!!)
             if (editorCallback != null) editorCallback.onEditorClosed()
@@ -431,9 +439,11 @@ class EditorUI(
     }
 
     private fun snapshotCurrentKeymap(width: Int, height: Int): KeymapProfile {
+        settingsOverlay?.updateProfileShortcuts(profile!!)
         val linesToParse = ArrayList<String?>()
         editorUiComponents.forEach { linesToParse.add(it.toConfigLine()) }
         MacroIdUtils.getLines(linesToParse, profile!!)
+        profile!!.appendKeyMetadata(linesToParse)
         linesToParse.add("APPLICATION ${profile!!.packageName}")
         if (!profile!!.disabled) linesToParse.add("ENABLED")
         val coordinateWidth = loadedCoordinateWidth.takeIf { it > 0 } ?: width
@@ -450,6 +460,9 @@ class EditorUI(
 
     private fun loadKeymap(profileToLoad: KeymapProfile? = null) {
         profile = profileToLoad ?: KeymapProfiles(context).getProfile(profileName, false)
+        settingsOverlay?.setProfileShortcuts(
+            profile?.takeIf { it.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV }?.waydroidShortcuts
+        )
 
         val (realWidth, realHeight) = getRealScreenDimensions()
         val targetWidth = if (keysContainerView.width > 0 && Math.abs(keysContainerView.width - realWidth) <= 200) realWidth.toFloat() else if (keysContainerView.width > 0) keysContainerView.width.toFloat() else realWidth.toFloat()
@@ -494,12 +507,14 @@ class EditorUI(
     private fun saveKeymap(widthOverride: Int? = null, heightOverride: Int? = null) {
         if (startMode == SHOW_KEYMAP_ONLY) return
 
+        settingsOverlay?.updateProfileShortcuts(profile ?: return)
         val linesToWrite = ArrayList<String?>()
 
         editorUiComponents.forEach { linesToWrite.add(it.toConfigLine()) }
 
         // Enabled macro ids
         MacroIdUtils.getLines(linesToWrite, profile!!)
+        profile!!.appendKeyMetadata(linesToWrite)
         linesToWrite.removeAll { it.isNullOrBlank() }
 
         val profiles = KeymapProfiles(context)
@@ -519,6 +534,7 @@ class EditorUI(
         editorUiComponents.forEach { linesToWrite.add(it.toConfigLine()) }
 
         MacroIdUtils.getLines(linesToWrite, profile!!)
+        profile!!.appendKeyMetadata(linesToWrite)
         return linesToWrite.filterNotNull().filter { it.isNotBlank() }.joinToString("\n")
     }
 

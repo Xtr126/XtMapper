@@ -35,7 +35,12 @@ class ShellServiceControlsTest {
     private val automation = instrumentation.uiAutomation
 
     @Test
-    fun shellStartsDefaultAndNotificationStopsService() {
+    fun shellStartsDefaultAndNotificationStopsService() = runShellServiceTest(disabledProfile = false)
+
+    @Test
+    fun daemonDeathStopsForegroundServiceWithDisabledProfile() = runShellServiceTest(disabledProfile = true)
+
+    private fun runShellServiceTest(disabledProfile: Boolean) {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         assumeTrue("Grant XtMapper overlay access", Settings.canDrawOverlays(context))
         val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -54,6 +59,7 @@ class ShellServiceControlsTest {
         val otherProfile = "ShellServiceControlsTest"
         assumeTrue(!prefs.contains(otherProfile))
         val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val priorInputMode = settings.all["input_mode"] as? Int
         val priorPointerMode = settings.all["pointer_mode"] as? Int
         val priorOverlayBypass = shell("settings get system alert_window_bypass_low_ram")
         val accessibility = automation.serviceInfo
@@ -72,9 +78,10 @@ class ShellServiceControlsTest {
         try {
             accessibility.flags = priorAccessibilityFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             automation.serviceInfo = accessibility
-            assertTrue(settings.edit().putInt("pointer_mode", KeymapConfig.POINTER_COMBINED).commit())
+            assertTrue(settings.edit().putInt("pointer_mode", KeymapConfig.POINTER_COMBINED)
+                .putInt("input_mode", KeymapConfig.MODE_ROOT).commit())
             assertTrue(prefs.edit()
-                .putStringSet(defaultName, setOf("ENABLED"))
+                .putStringSet(defaultName, if (disabledProfile) emptySet() else setOf("ENABLED"))
                 .putStringSet(otherProfile, emptySet())
                 .putString(KeymapProfiles.KEY_LAST_SELECTED_PROFILE, otherProfile)
                 .commit())
@@ -100,7 +107,7 @@ class ShellServiceControlsTest {
                 testService = TouchPointer.activeInstance
                 TouchPointer.isRunning && testService != null && activityCreations.get() >= 2
             }
-            if (verifyScreen) {
+            if (verifyScreen && !disabledProfile) {
                 await("The screen should show that the service started") {
                     screenContains(context.getString(R.string.service_active))
                 }
@@ -113,13 +120,21 @@ class ShellServiceControlsTest {
                     it.notification.channelId == TouchPointer.CHANNEL_ID
                 }
             }
-            val notification = notifications.activeNotifications
-                .first { it.notification.channelId == TouchPointer.CHANNEL_ID }.notification
-            assertNotNull(notification.contentIntent)
-            notification.actions.single { it.title.toString() == context.getString(R.string.stop_service) }
-                .actionIntent.send()
+            if (disabledProfile) {
+                await("The disabled profile should connect to the daemon") {
+                    testService?.mService?.asBinder()?.isBinderAlive == true
+                }
+                shell("kill $daemonPid")
+                daemonPid = null
+            } else {
+                val notification = notifications.activeNotifications
+                    .first { it.notification.channelId == TouchPointer.CHANNEL_ID }.notification
+                assertNotNull(notification.contentIntent)
+                notification.actions.single { it.title.toString() == context.getString(R.string.stop_service) }
+                    .actionIntent.send()
+            }
 
-            await("The notification action should stop the foreground service") {
+            await("The foreground service should stop") {
                 !TouchPointer.isRunning &&
                     notifications.activeNotifications.none {
                         it.notification.channelId == TouchPointer.CHANNEL_ID
@@ -146,6 +161,8 @@ class ShellServiceControlsTest {
             val restoreSettings = settings.edit()
             if (priorPointerMode == null) restoreSettings.remove("pointer_mode")
             else restoreSettings.putInt("pointer_mode", priorPointerMode)
+            if (priorInputMode == null) restoreSettings.remove("input_mode")
+            else restoreSettings.putInt("input_mode", priorInputMode)
             restoreSettings.commit()
             prefs.edit()
                 .putStringSet(defaultName, priorDefault)

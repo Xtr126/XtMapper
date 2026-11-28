@@ -50,6 +50,8 @@ class TouchPointer : Service() {
     private val binder: IBinder = TouchPointerBinder()
     var activityCallback: MainActivityCallback? = null
     var mService: IRemoteService? = null
+        private set
+    private var remoteDeathRecipient: IBinder.DeathRecipient? = null
     var selectedProfile: String? = null
     private val mHandler = Handler(Looper.getMainLooper())
     private var activityRemoteCallback = false
@@ -66,6 +68,7 @@ class TouchPointer : Service() {
     interface MainActivityCallback {
         fun updateCmdView1(line: String?)
         fun stopPointer()
+        fun showWaydroidCaptureFocusNotice()
     }
 
 
@@ -121,6 +124,7 @@ class TouchPointer : Service() {
         val targetProfile = selectedProfile ?: KeymapProfiles(this).getLastSelectedProfile()
         val keymapProfile = KeymapProfiles(this).getProfile(targetProfile, true)
         connectRemoteService(keymapProfile)
+        if (!isRunning || activeInstance !== this) return START_NOT_STICKY
 
         if (displayListener == null) displayListener = object :
             DisplayListener {
@@ -221,14 +225,24 @@ class TouchPointer : Service() {
      *
      * @param profileName The name of the profile to activate.
      */
-    fun launchProfile(profileName: String?) {
+    fun launchProfile(profileName: String?): Boolean {
+        val profiles = KeymapProfiles(this)
+        val keymapProfile = profiles.getProfile(profileName, true)
+        if (rejectIncompatibleWaydroidProfile(keymapProfile)) return false
         this.selectedProfile = profileName
         currentSelectedProfile = profileName
-        KeymapProfiles(this).setLastSelectedProfile(profileName)
+        profiles.setLastSelectedProfile(profileName)
         KeymapperTileService.updateTile(this)
         updateNotification()
-        val keymapProfile = KeymapProfiles(this).getProfile(selectedProfile, true)
         connectRemoteService(keymapProfile)
+        return true
+    }
+
+    private fun rejectIncompatibleWaydroidProfile(profile: KeymapProfile): Boolean {
+        if (!KeymapConfig(this).isWaydroidMode || profile.disabled || profile.isNativeWaylandReady()) return false
+        Toast.makeText(this, R.string.waydroid_profile_migration_required, Toast.LENGTH_LONG).show()
+        stopKeymapper()
+        return true
     }
 
     /**
@@ -243,9 +257,16 @@ class TouchPointer : Service() {
         activationReason: Int = IRemoteService.ACTIVATION_MANUAL,
         onConnected: (() -> Unit)? = null
     ) {
+        if (rejectIncompatibleWaydroidProfile(profile)) return
+        val config = KeymapConfig(this)
+        if (config.isWaydroidMode && RemoteServiceHelper.isWaydroidShellServiceReady &&
+            !RemoteServiceHelper.isWaydroidShellCaptureEnabled) {
+            Toast.makeText(this, R.string.waydroid_capture_unavailable, Toast.LENGTH_LONG).show()
+            stopKeymapper()
+            return
+        }
         Log.i("xtmapper-startup", "connectRemoteService: profile=$selectedProfile disabled=${profile.disabled} reason=$activationReason")
         if (!profile.disabled) activityCallback?.updateCmdView1("connecting to server..")
-        val config = KeymapConfig(this)
         RemoteServiceHelper.useShizuku = config.isShizukuMode
         val generation = connectionGeneration
         RemoteServiceHelper.getInstance(
@@ -261,7 +282,31 @@ class TouchPointer : Service() {
                 stopKeymapper()
                 return@getInstance
             }
-            mService = service
+            val remoteBinder = service.asBinder()
+            if (mService?.asBinder() != remoteBinder) {
+                unlinkRemoteDeathRecipient()
+                activityRemoteCallback = false
+                mService = service
+                val recipient = IBinder.DeathRecipient {
+                    mHandler.post {
+                        if (activeInstance !== this || mService?.asBinder() != remoteBinder) return@post
+                        Log.w("TouchPointer", "Connected input server died")
+                        mService = null
+                        remoteDeathRecipient = null
+                        if (config.isWaydroidMode) {
+                            Toast.makeText(this, R.string.waydroid_capture_unavailable, Toast.LENGTH_LONG).show()
+                        }
+                        stopKeymapper()
+                    }
+                }
+                try {
+                    remoteBinder.linkToDeath(recipient, 0)
+                    remoteDeathRecipient = recipient
+                } catch (_: RemoteException) {
+                    recipient.binderDied()
+                    return@getInstance
+                }
+            }
             val keymapConfig = KeymapConfig(this)
             val displayManager = getSystemService(DisplayManager::class.java)
             val display = displayManager.getDisplay(displayId) ?: displayManager.getDisplay(Display.DEFAULT_DISPLAY)
@@ -354,6 +399,11 @@ class TouchPointer : Service() {
         }
     }
 
+    private fun unlinkRemoteDeathRecipient() {
+        remoteDeathRecipient?.let { mService?.asBinder()?.unlinkToDeath(it, 0) }
+        remoteDeathRecipient = null
+    }
+
     /**
      * Stops the keymapper service, releasing listeners, cursor overlays,
      * and tearing down active remote server connections.
@@ -375,9 +425,12 @@ class TouchPointer : Service() {
         }
         displayListener = null
 
+        stopService(Intent(this, ShowKeymapService::class.java))
+        unlinkRemoteDeathRecipient()
+        activityRemoteCallback = false
         if (mService != null) try {
             mService!!.unregisterActivityObserver(mActivityObserverCallback)
-            stopServer()
+            mService!!.stopServer()
         } catch (e: Exception) {
             Log.e("stopServer", e.toString(), e)
         }
@@ -401,17 +454,29 @@ class TouchPointer : Service() {
         super.onDestroy()
     }
 
-    @Throws(RemoteException::class)
-    private fun stopServer() {
-        stopService(Intent(this, ShowKeymapService::class.java))
-        mService!!.stopServer()
-    }
-
     val mCallback: IRemoteServiceCallback = object : IRemoteServiceCallback.Stub() {
         override fun launchEditor() {
             val intent = Intent(this@TouchPointer, EditorService::class.java)
             intent.putExtra(EditorActivity.PROFILE_NAME, selectedProfile)
             startService(intent)
+        }
+
+        override fun onWaydroidCaptureFocusLost() {
+            mHandler.post {
+                if (activeInstance !== this@TouchPointer) return@post
+                waydroidCaptureFocusNoticePending = true
+                val activity = activityCallback
+                stopKeymapper()
+                activity?.showWaydroidCaptureFocusNotice()
+            }
+        }
+
+        override fun onWaydroidCaptureDisconnected() {
+            mHandler.post {
+                if (activeInstance !== this@TouchPointer) return@post
+                Toast.makeText(this@TouchPointer, R.string.waydroid_capture_unavailable, Toast.LENGTH_LONG).show()
+                stopKeymapper()
+            }
         }
 
         override fun alertMouseAimActivated() {
@@ -585,7 +650,7 @@ class TouchPointer : Service() {
                 if (designated != selectedProfile || designatedProfileDisabled) {
                     mHandler.post {
                         if (designated != selectedProfile) {
-                            launchProfile(designated)
+                            if (!launchProfile(designated)) return@post
                             Toast.makeText(this@TouchPointer, "Switched to profile: $designated", Toast.LENGTH_SHORT).show()
                         }
                         if (keymapProfiles.getProfile(designated, false).disabled) {
@@ -649,6 +714,8 @@ class TouchPointer : Service() {
         const val CHANNEL_ID: String = "pointer_service"
         const val DISPLAY_ID: String = "display_id"
         const val ACTION_STOP: String = "xtr.keymapper.action.STOP"
+
+        internal var waydroidCaptureFocusNoticePending = false
 
         var isRunning: Boolean by mutableStateOf(false)
             private set

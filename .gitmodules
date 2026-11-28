@@ -1,0 +1,9 @@
+[submodule "app/src/main/cpp/third-party/wayland"]
+	path = app/src/main/cpp/third-party/wayland
+	url = https://gitlab.freedesktop.org/wayland/wayland.git
+[submodule "app/src/main/cpp/third-party/libffi"]
+	path = app/src/main/cpp/third-party/libffi
+	url = https://github.com/libffi/libffi.git
+[submodule "app/src/main/cpp/third-party/wayland-protocols"]
+	path = app/src/main/cpp/third-party/wayland-protocols
+	url = https://gitlab.freedesktop.org/wayland/wayland-protocols.git
