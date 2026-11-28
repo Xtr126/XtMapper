@@ -87,6 +87,15 @@ Host browser handoff for XtCrash and host-accessible log export for XtLogger
 are follow-up work. They need their own capability checks and a separate
 Android-to-host interface. [Contributor proposal](https://github.com/Xtr126/XtMapper/pull/237#issuecomment-7100090163)
 
+## Overlay feedback follow-up
+
+Draw a capture indicator on the Wayland overlay so users can identify it while
+switching tasks. On KWin, reproduce Alt+Tab placing another application between
+Waydroid and the capture overlay. Evaluate pausing and hiding capture after an
+unexpected keyboard focus loss, releasing held input, and showing an alert with
+an explicit resume action that does not steal focus from the newly selected
+window. Cover startup focus changes and the existing editor pause/resume flow.
+
 ## Context and evidence
 
 Read-only source inspections used these local revisions:
@@ -332,9 +341,9 @@ the user's last-selected profile.
 1. Start the Waydroid full UI and open XtMapper there.
 2. Select **Waydroid** in the startup mode switcher and copy the generated
    launcher command.
-3. Run the command in a Linux host terminal with sudo. During device
-   qualification, use the installed debug build and insert the environment
-   variable before `sh` as shown below.
+3. Run the copied command in a Linux host terminal and leave it running.
+   The debug app includes the capture setting in the command it copies.
+   If you use polkit, replace `sudo waydroid` with `pkexec /usr/bin/waydroid`.
 4. After XtMapper connects to the shell service, start an enabled physical-key
    profile. Rebind legacy or unknown keyboard mappings into a copy before
    using them with Waydroid capture.
@@ -350,6 +359,11 @@ initial logical size with app ID `org.xtmapper.WaylandCapture`. Compare its
 actual KWin frame with the Waydroid content bounds at the configured host
 scale. Release builds keep mapping disabled while device qualification is
 in progress.
+
+On Android 17, hands-on testing confirmed that Ctrl+E opens the editor, opening
+it returns input control, and closing it resumes capture. The same run found
+that new regular key and WASD D-pad mappings did not generate the expected
+input. Retest both with physical input after updating the app and shell server.
 
 Before enabling capture in release builds, verify controlled transparency and
 placement, a physical key or button mapped through XtMapper to Android touch,
