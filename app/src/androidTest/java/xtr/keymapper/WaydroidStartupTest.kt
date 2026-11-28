@@ -37,7 +37,7 @@ class WaydroidStartupTest {
             }
             val command = Server.prepareWaydroidCommand(context)
             val script = File(directory, "start-waydroid.sh")
-            assertEquals("sudo waydroid shell -- sh '${script.absolutePath}'", command)
+            assertEquals("sudo waydroid shell -- env XTMAPPER_EXPERIMENTAL_WAYLAND_CAPTURE=1 sh '${script.absolutePath}'", command)
             val first = script.readText()
             assertTrue(first.contains("pkg='${targetContext.packageName}'"))
             assertTrue(first.contains("xtr.keymapper.wayland.WaylandLauncher"))

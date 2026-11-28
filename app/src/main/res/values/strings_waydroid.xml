@@ -7,10 +7,10 @@
     <string name="input_mode_waydroid">Waydroid</string>
     <string name="input_mode_waydroid_detected">Waydroid (detected)</string>
     <string name="waydroid_script_error">XtMapper could not write the Waydroid startup script.</string>
-    <string name="waydroid_start_command">Run this command in a Linux host terminal while Waydroid is running. The command starts the shell service for validation.\n\n%1$s</string>
+    <string name="waydroid_start_command">Run this command in a Linux host terminal while Waydroid is running. Keep the terminal open while using XtMapper.\n\n%1$s</string>
     <string name="waydroid_copy_command">Copy command</string>
     <string name="waydroid_waiting_for_command">Waiting for the Waydroid startup command</string>
-    <string name="waydroid_capture_validation_only">Waydroid shell connected. Capture is available only during device validation.</string>
+    <string name="waydroid_capture_unavailable">Waydroid is connected. Keyboard and mouse mapping requires the debug build.</string>
     <string name="waydroid_profile_migration_required">Rebind a copy of this profile to use physical keys with Waydroid. The original profile stays available.</string>
     <string name="waydroid_profile_rebind">Rebind a copy</string>
     <string name="waydroid_profile_copy_title">Rebind a copy for Waydroid</string>

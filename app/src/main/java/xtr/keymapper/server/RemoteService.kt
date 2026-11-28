@@ -18,6 +18,7 @@ import android.view.View
 import android.view.WindowManager
 import xtr.keymapper.ActivityObserver
 import xtr.keymapper.BuildConfig
+import xtr.keymapper.Server
 import xtr.keymapper.InputEventCodes
 import xtr.keymapper.wayland.WaylandCaptureNative
 import kotlin.math.roundToInt
@@ -72,7 +73,7 @@ class RemoteService @JvmOverloads constructor(
     override fun isNativeWaylandCaptureEnabled(): Boolean {
         enforceCaller()
         return nativeWaylandFd != null && BuildConfig.DEBUG &&
-            System.getenv("XTMAPPER_EXPERIMENTAL_WAYLAND_CAPTURE") == "1"
+            System.getenv(Server.WAYDROID_CAPTURE_ENV) == "1"
     }
     private var activityObserverService: ActivityObserverService? = null
     private var cursorView: View? = null
@@ -486,7 +487,7 @@ class RemoteService @JvmOverloads constructor(
         enforceCaller()
         if (nativeWaylandFd != null) {
             check(isNativeWaylandCaptureEnabled()) {
-                "Native Wayland capture is available only in an opted-in validation build"
+                "Waydroid capture is disabled for this launcher session"
             }
             require(!profile.disabled && profile.isNativeWaylandReady()) {
                 "Native Wayland capture requires an enabled physical-key profile"

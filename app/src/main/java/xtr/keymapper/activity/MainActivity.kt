@@ -612,7 +612,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showWaydroidCaptureUnavailable() {
-        Toast.makeText(this, R.string.waydroid_capture_validation_only, Toast.LENGTH_LONG).show()
+        Toast.makeText(this, R.string.waydroid_capture_unavailable, Toast.LENGTH_LONG).show()
     }
 
     private fun offerWaydroidProfileMigration(config: KeymapConfig, profileName: String): Boolean {

@@ -419,7 +419,7 @@ private fun GlobalStatusToggle(
         when {
             state.isServiceActive -> R.string.service_active
             state.inputMode == KeymapConfig.MODE_WAYDROID && state.waydroidServiceReady && !state.waydroidCaptureEnabled ->
-                R.string.waydroid_capture_validation_only
+                R.string.waydroid_capture_unavailable
             else -> R.string.service_inactive
         }
     )

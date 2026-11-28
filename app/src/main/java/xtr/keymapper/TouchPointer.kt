@@ -257,7 +257,7 @@ class TouchPointer : Service() {
         val config = KeymapConfig(this)
         if (config.isWaydroidMode && RemoteServiceHelper.isWaydroidShellServiceReady &&
             !RemoteServiceHelper.isWaydroidShellCaptureEnabled) {
-            Toast.makeText(this, R.string.waydroid_capture_validation_only, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.waydroid_capture_unavailable, Toast.LENGTH_LONG).show()
             stopKeymapper()
             return
         }
