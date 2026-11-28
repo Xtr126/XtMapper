@@ -28,6 +28,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.DialogFragment
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.compose.runtime.mutableIntStateOf
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.topjohnwu.superuser.Shell
 import rikka.shizuku.Shizuku
@@ -56,6 +57,7 @@ class MainActivity : AppCompatActivity() {
 
     var pointerOverlay: TouchPointer? = null
     private var selectedProfileName: String? = null
+    internal val profileListRevision = mutableIntStateOf(0)
     private var pendingShellStartup = PendingShellStartup(null)
     private var isRequestingShellOverlayPermission = false
     private var verifiedShellBinder: IBinder? = null
@@ -117,12 +119,13 @@ class MainActivity : AppCompatActivity() {
 
         val profiles = KeymapProfiles(this)
         val availableProfiles = profiles.getAllProfiles().keys
-        val shellProfile = StartupLaunch.shellProfile(authenticatedShellLaunch, availableProfiles)
-        val pendingProfile = if (savedInstanceState == null) {
-            shellProfile
-        } else {
-            savedInstanceState.getString(PENDING_SHELL_PROFILE_STATE)?.takeIf { it == shellProfile }
-        }
+        val pendingProfile = StartupLaunch.pendingShellProfile(
+            authenticatedShellLaunch,
+            awaitingWaydroidVerification = waydroidLaunch && acceptsShellLaunch,
+            availableProfiles,
+            isRecreation = savedInstanceState != null,
+            savedProfile = savedInstanceState?.getString(PENDING_SHELL_PROFILE_STATE),
+        )
         pendingShellStartup = PendingShellStartup(pendingProfile)
         selectedProfileName = savedInstanceState
             ?.getString(SELECTED_PROFILE_NAME_STATE)
@@ -141,12 +144,9 @@ class MainActivity : AppCompatActivity() {
             val onVerified = {
                 verifiedShellBinder = shellBinder
                 if (waydroidLaunch && !isDestroyed && !isFinishing) {
-                    if (!authenticatedShellLaunch && (savedInstanceState == null ||
-                            savedInstanceState.getString(PENDING_SHELL_PROFILE_STATE) == KeymapProfiles.DEFAULT_PROFILE_NAME)) {
-                        val defaultProfile = StartupLaunch.shellProfile(true, availableProfiles)
-                        pendingShellStartup = PendingShellStartup(defaultProfile)
-                        selectedProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME
-                        TouchPointer.currentSelectedProfile = selectedProfileName
+                    pendingShellStartup.profileName?.let { profile ->
+                        selectedProfileName = profile
+                        TouchPointer.currentSelectedProfile = profile
                     }
                 }
                 startPendingShellProfile()
@@ -644,6 +644,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(R.string.waydroid_profile_rebind) { _, _ ->
                 ProfileMigrationDialog.show(this, profileName) { copy ->
                     onProfileSelected(copy)
+                    profileListRevision.intValue++
                     if (isServiceBound) pointerOverlay?.launchProfile(copy) else startPointer()
                 }
             }

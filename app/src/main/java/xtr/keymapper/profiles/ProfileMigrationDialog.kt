@@ -97,15 +97,31 @@ internal object ProfileMigrationDialog {
                     }
                 }
                 showBinding()
+                setOnFocusChangeListener { _, focused ->
+                    if (!focused) isFocusableInTouchMode = false
+                    if (!focused && activeIndex == index) {
+                        activeIndex = null
+                        finishBinding = null
+                        showBinding()
+                    }
+                }
                 setOnClickListener {
+                    isFocusableInTouchMode = true
+                    requestFocus()
                     finishBinding?.invoke()
                     finishBinding = ::showBinding
                     activeIndex = index
-                    requestFocus()
                     context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
                     text = context.getString(R.string.waydroid_profile_press_key, label, binding.original)
                 }
                 ::showBinding
+            }
+        }
+        name.setOnFocusChangeListener { _, focused ->
+            if (focused) {
+                finishBinding?.invoke()
+                finishBinding = null
+                activeIndex = null
             }
         }
         keepBindings.setOnClickListener {
@@ -115,6 +131,7 @@ internal object ProfileMigrationDialog {
             refreshBindings.forEach { it() }
         }
         dialog.setOnKeyListener { _, _, event ->
+            if (name.hasFocus()) return@setOnKeyListener false
             val index = activeIndex ?: return@setOnKeyListener false
             if (event.action != KeyEvent.ACTION_UP) return@setOnKeyListener true
             val key = ProfileKeySemantics.physicalKey(event.scanCode)

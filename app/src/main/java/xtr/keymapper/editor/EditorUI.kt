@@ -90,7 +90,7 @@ class EditorUI(
 
         if (startMode != SHOW_KEYMAP_ONLY) {
             context.stopService(Intent(context, ShowKeymapService::class.java))
-            settingsOverlay = SettingsOverlay(context, startMode)
+            settingsOverlay = SettingsOverlay(context, startMode) { profile?.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV }
             mainView = settingsOverlay.createView(layoutInflater)
             keysContainerView = settingsOverlay.binding.keyContainer
 
@@ -285,13 +285,14 @@ class EditorUI(
         // Incoming calls are not guaranteed to be executed on the main thread
         mHandler.post {
             // Physical profiles use Android hardware scan codes in the editor.
-            if (profile?.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV) return@post
-            if (macroDialog != null) macroDialog!!.onKey(key)
-            else if (keyInFocus != null) {
-                keyInFocus!!.setText(key)
-                keyInFocus = null
+            if (profile?.keySemantics != ProfileKeySemantics.PHYSICAL_EVDEV) {
+                if (macroDialog != null) macroDialog!!.onKey(key)
+                else if (keyInFocus != null) {
+                    keyInFocus!!.setText(key)
+                    keyInFocus = null
+                }
             }
-            settingsOverlay!!.onKey(key)
+            settingsOverlay?.onKey(key)
         }
     }
 

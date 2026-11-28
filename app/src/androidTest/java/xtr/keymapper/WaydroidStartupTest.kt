@@ -134,6 +134,28 @@ class WaydroidStartupTest {
     }
 
     @Test
+    fun savingOtherSettingsDoesNotRestoreAnOlderInputMode() {
+        val preferenceName = "waydroid-stale-settings-test-${UUID.randomUUID()}"
+        val preferences = targetContext.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
+        val context = object : ContextWrapper(targetContext) {
+            override fun getSharedPreferences(name: String, mode: Int) = preferences
+        }
+        try {
+            KeymapConfig(context).selectInputMode(KeymapConfig.MODE_WAYDROID)
+            val editor = KeymapConfig(context)
+            KeymapConfig(context).selectInputMode(KeymapConfig.MODE_ROOT)
+            editor.mouseSensitivity = 2f
+            editor.applySharedPrefs()
+
+            val saved = KeymapConfig(context)
+            assertTrue(saved.isRootMode)
+            assertEquals(2f, saved.mouseSensitivity)
+        } finally {
+            targetContext.deleteSharedPreferences(preferenceName)
+        }
+    }
+
+    @Test
     fun waydroidModePersistsWithoutBecomingRootOrShizuku() {
         val preferenceName = "waydroid-mode-test-${UUID.randomUUID()}"
         val context = object : ContextWrapper(targetContext) {

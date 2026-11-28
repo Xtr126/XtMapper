@@ -25,6 +25,16 @@ class StartupLaunchTest {
     }
 
     @Test
+    fun waydroid_candidate_survives_recreation_before_binder_verification() {
+        val profiles = setOf("Default", "Game")
+        val pending = StartupLaunch.pendingShellProfile(false, true, profiles, false, null)
+        assertEquals("Default", pending)
+        assertEquals("Default", StartupLaunch.pendingShellProfile(false, true, profiles, true, pending))
+        assertNull(StartupLaunch.pendingShellProfile(false, true, profiles, true, null))
+        assertNull(StartupLaunch.pendingShellProfile(false, false, profiles, true, pending))
+    }
+
+    @Test
     fun shell_startup_profile_survives_recreation_until_overlay_grant() {
         val originalActivity = PendingShellStartup("Default")
         var startedProfile: String? = null

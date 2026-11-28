@@ -316,7 +316,7 @@ private fun loadComposeDevices(): List<HardwareDevice> {
 
 @Composable
 private fun GameKeyMapperActivityContent(activity: MainActivity) {
-    val state = remember { mutableStateOf(createComposeState(activity)) }
+    val state = remember(activity.profileListRevision.intValue) { mutableStateOf(createComposeState(activity)) }
 
     fun refresh() {
         state.value = createComposeState(activity)

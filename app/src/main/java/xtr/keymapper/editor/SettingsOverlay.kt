@@ -23,9 +23,14 @@ import xtr.keymapper.databinding.KeymapEditorItemBinding
 import xtr.keymapper.databinding.KeymapEditorLayoutBinding
 import xtr.keymapper.databinding.SettingsBinding
 import xtr.keymapper.keymap.KeymapConfig
+import xtr.keymapper.keymap.ProfileKeySemantics
 import xtr.keymapper.server.RemoteServiceHelper
 
-class SettingsOverlay(private val context: Context, private val startMode: Int) {
+class SettingsOverlay(
+    private val context: Context,
+    private val startMode: Int,
+    private val usesPhysicalKeys: () -> Boolean = { false },
+) {
 
     private val keymapConfig = KeymapConfig(context)
 
@@ -98,11 +103,11 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
         binding.mouseAimRightClick.isChecked = keymapConfig.rightClickMouseAim
 
         loadKeyboardShortcuts()
-        binding.launchEditor.setOnKeyListener(::onKeyboardKeyPress)
-        binding.pauseResume.setOnKeyListener(::onKeyboardKeyPress)
-        binding.switchProfile.setOnKeyListener(::onKeyboardKeyPress)
-        binding.mouseAimKey.setOnKeyListener(::onKeyboardKeyPress)
-        binding.blockKeyboard.setOnKeyListener(::onKeyboardKeyPress)
+        binding.launchEditor.setOnKeyListener(::onShortcutKeyPress)
+        binding.pauseResume.setOnKeyListener(::onShortcutKeyPress)
+        binding.switchProfile.setOnKeyListener(::onShortcutKeyPress)
+        binding.mouseAimKey.setOnKeyListener(::onShortcutKeyPress)
+        binding.blockKeyboard.setOnKeyListener(::onShortcutKeyPress)
         binding.blockKeyboardRow.visibility = if (keymapConfig.isRootMode) View.VISIBLE else View.GONE
 
         binding.mouseAimKey.setOnGenericMotionListener(::onMouseClick)
@@ -145,6 +150,7 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
 
         settingsBinding.autoProfileSwitch.isChecked = keymapConfig.disableAutoProfiling
         settingsBinding.useShizuku.isChecked = keymapConfig.isShizukuMode
+        val initialMode = keymapConfig.inputMode
         val showShizuku = !Environment.isWaydroid && !keymapConfig.isWaydroidMode
         settingsBinding.useShizuku.visibility = if (showShizuku) View.VISIBLE else View.GONE
         settingsBinding.editorOverlay.isChecked = keymapConfig.editorOverlay
@@ -174,8 +180,10 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
             keymapConfig.disableAutoProfiling = settingsBinding.autoProfileSwitch.isChecked
             if (showShizuku) {
                 val shizuku = settingsBinding.useShizuku.isChecked
-                keymapConfig.useShizuku = shizuku
-                keymapConfig.inputMode = if (shizuku) KeymapConfig.MODE_SHIZUKU else KeymapConfig.MODE_ROOT
+                val nextMode = if (shizuku) KeymapConfig.MODE_SHIZUKU else KeymapConfig.MODE_ROOT
+                if (nextMode != initialMode && KeymapConfig(context).inputMode == initialMode) {
+                    keymapConfig.selectInputMode(nextMode)
+                }
             }
             if (!keymapConfig.isWaydroidMode) {
                 keymapConfig.blockKeyboardInput =
@@ -366,18 +374,30 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
 
     fun onUnRegisterKeyEventListener() {
         // Accept key events from View
-        binding.launchEditor.setOnKeyListener(::onKeyboardKeyPress)
-        binding.pauseResume.setOnKeyListener(::onKeyboardKeyPress)
-        binding.switchProfile.setOnKeyListener(::onKeyboardKeyPress)
-        binding.mouseAimKey.setOnKeyListener(::onKeyboardKeyPress)
-        binding.blockKeyboard.setOnKeyListener(::onKeyboardKeyPress)
+        binding.launchEditor.setOnKeyListener(::onShortcutKeyPress)
+        binding.pauseResume.setOnKeyListener(::onShortcutKeyPress)
+        binding.switchProfile.setOnKeyListener(::onShortcutKeyPress)
+        binding.mouseAimKey.setOnKeyListener(::onShortcutKeyPress)
+        binding.blockKeyboard.setOnKeyListener(::onShortcutKeyPress)
     }
 
     fun onKey(key: String?) {
         (keyInFocus as EditText?)?.setText(key)
     }
 
+    private fun onShortcutKeyPress(view: View, keyCode: Int, event: KeyEvent): Boolean {
+        if (!usesPhysicalKeys()) return onKeyboardKeyPress(view, keyCode, event)
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val key = ProfileKeySemantics.physicalKey(event.scanCode) ?: return false
+        (view as EditText).setText(key.removePrefix("KEY_"))
+        return true
+    }
+
     private fun focusKey(v: View, keyCode: Int, event: KeyEvent): Boolean {
+        if (usesPhysicalKeys() && onShortcutKeyPress(v, keyCode, event)) {
+            keyInFocus = null
+            return true
+        }
         keyInFocus = v
         return true
     }

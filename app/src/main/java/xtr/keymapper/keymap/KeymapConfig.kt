@@ -274,7 +274,6 @@ class KeymapConfig : Parcelable {
             .putBoolean("right_click_mouse_aim", rightClickMouseAim)
             .putBoolean("mouse_aim_shortcut_toggle", mouseAimToggle)
             .putBoolean("disable_auto_profile", disableAutoProfiling)
-            .putBoolean("use_shizuku", isShizukuMode)
             .putBoolean("editor_overlay", editorOverlay)
             .putBoolean("show_controls", showControls)
             .putFloat("show_controls_opacity", showControlsOpacity)
@@ -295,7 +294,6 @@ class KeymapConfig : Parcelable {
             .putFloat("floating_keys_size", floatingKeysSize)
             .putBoolean("touch_jitter", touchJitter)
             .putFloat("touch_jitter_spread", touchJitterSpread)
-            .putInt("input_mode", inputMode)
             .apply()
     }
 
