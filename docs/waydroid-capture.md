@@ -329,8 +329,9 @@ the user's last-selected profile.
 ## Setup and release validation
 
 1. Start the Waydroid full UI and open XtMapper there.
-2. Select **Waydroid** in the startup mode switcher and copy the generated
-   launcher command.
+2. On a fresh install with Waydroid detected, XtMapper selects **Waydroid**.
+   If you previously selected **Root**, switch to **Waydroid** in the app.
+   Copy the generated launcher command.
 3. Run the copied command in a Linux host terminal and leave it running.
    If you use polkit, replace `sudo waydroid` with `pkexec /usr/bin/waydroid`.
 4. After XtMapper connects to the shell service, start an enabled physical-key

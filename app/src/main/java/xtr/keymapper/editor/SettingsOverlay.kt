@@ -17,6 +17,7 @@ import androidx.core.view.MenuItemCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import xtr.keymapper.Environment
 import xtr.keymapper.R
 import xtr.keymapper.databinding.KeymapEditorItemBinding
 import xtr.keymapper.databinding.KeymapEditorLayoutBinding
@@ -144,7 +145,8 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
 
         settingsBinding.autoProfileSwitch.isChecked = keymapConfig.disableAutoProfiling
         settingsBinding.useShizuku.isChecked = keymapConfig.isShizukuMode
-        settingsBinding.useShizuku.visibility = if (keymapConfig.isWaydroidMode) View.GONE else View.VISIBLE
+        val showShizuku = !Environment.isWaydroid && !keymapConfig.isWaydroidMode
+        settingsBinding.useShizuku.visibility = if (showShizuku) View.VISIBLE else View.GONE
         settingsBinding.editorOverlay.isChecked = keymapConfig.editorOverlay
 
         val isRoot = keymapConfig.isRootMode
@@ -170,11 +172,14 @@ class SettingsOverlay(private val context: Context, private val startMode: Int) 
 
         val saveSettings = {
             keymapConfig.disableAutoProfiling = settingsBinding.autoProfileSwitch.isChecked
-            if (!keymapConfig.isWaydroidMode) {
+            if (showShizuku) {
                 val shizuku = settingsBinding.useShizuku.isChecked
                 keymapConfig.useShizuku = shizuku
                 keymapConfig.inputMode = if (shizuku) KeymapConfig.MODE_SHIZUKU else KeymapConfig.MODE_ROOT
-                keymapConfig.blockKeyboardInput = !shizuku && settingsBinding.blockKeyboardInput.isChecked
+            }
+            if (!keymapConfig.isWaydroidMode) {
+                keymapConfig.blockKeyboardInput =
+                    !keymapConfig.isShizukuMode && settingsBinding.blockKeyboardInput.isChecked
             }
             keymapConfig.editorOverlay = settingsBinding.editorOverlay.isChecked
             keymapConfig.touchJitter = settingsBinding.touchJitterSwitch.isChecked

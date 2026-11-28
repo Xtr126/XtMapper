@@ -30,10 +30,18 @@ class EnvironmentTest {
 
     @Test
     fun `stored mode takes precedence over the legacy preference`() {
-        assertEquals(KeymapConfig.MODE_ROOT, KeymapConfig.resolveInputMode(KeymapConfig.MODE_ROOT, true))
-        assertEquals(KeymapConfig.MODE_SHIZUKU, KeymapConfig.resolveInputMode(KeymapConfig.MODE_SHIZUKU, false))
-        assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(KeymapConfig.MODE_WAYDROID, true))
-        assertEquals(KeymapConfig.MODE_SHIZUKU, KeymapConfig.resolveInputMode(-1, true))
-        assertEquals(KeymapConfig.MODE_ROOT, KeymapConfig.resolveInputMode(-1, false))
+        assertEquals(KeymapConfig.MODE_ROOT, KeymapConfig.resolveInputMode(KeymapConfig.MODE_ROOT, true, false))
+        assertEquals(KeymapConfig.MODE_SHIZUKU, KeymapConfig.resolveInputMode(KeymapConfig.MODE_SHIZUKU, false, false))
+        assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(KeymapConfig.MODE_WAYDROID, true, false))
+        assertEquals(KeymapConfig.MODE_SHIZUKU, KeymapConfig.resolveInputMode(-1, true, false))
+        assertEquals(KeymapConfig.MODE_ROOT, KeymapConfig.resolveInputMode(-1, false, false))
+    }
+
+    @Test
+    fun `waydroid defaults to capture and preserves explicit root selection`() {
+        assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(-1, false, true))
+        assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(-1, true, true))
+        assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(KeymapConfig.MODE_SHIZUKU, true, true))
+        assertEquals(KeymapConfig.MODE_ROOT, KeymapConfig.resolveInputMode(KeymapConfig.MODE_ROOT, false, true))
     }
 }

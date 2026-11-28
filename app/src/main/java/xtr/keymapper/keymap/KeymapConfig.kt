@@ -5,6 +5,7 @@ import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
 import android.os.Parcel
 import android.os.Parcelable
+import xtr.keymapper.Environment
 
 class KeymapConfig : Parcelable {
 
@@ -227,7 +228,6 @@ class KeymapConfig : Parcelable {
         ctrlDragMouseGesture = sharedPref.getBoolean("ctrl_drag_mouse_gesture", true)
         mouseAimToggle = sharedPref.getBoolean("mouse_aim_shortcut_toggle", true)
         disableAutoProfiling = sharedPref.getBoolean("disable_auto_profile", true)
-        useShizuku = sharedPref.getBoolean("use_shizuku", false)
         editorOverlay = sharedPref.getBoolean("editor_overlay", false)
 
         showControls = sharedPref.getBoolean("show_controls", false)
@@ -257,7 +257,12 @@ class KeymapConfig : Parcelable {
         touchJitterSpread = sharedPref.getFloat("touch_jitter_spread", 15f)
         shiftTransitionMs = sharedPref.getInt("shift_transition_ms", 100)
         blockKeyboardInput = sharedPref.getBoolean("block_keyboard_input", false)
-        inputMode = resolveInputMode(sharedPref.getInt("input_mode", -1), useShizuku)
+        inputMode = resolveInputMode(
+            sharedPref.getInt("input_mode", -1),
+            sharedPref.getBoolean("use_shizuku", false),
+            Environment.isWaydroid,
+        )
+        useShizuku = isShizukuMode
     }
 
     fun applySharedPrefs() {
@@ -299,9 +304,11 @@ class KeymapConfig : Parcelable {
         const val MODE_SHIZUKU = 1
         const val MODE_WAYDROID = 2
 
-        internal fun resolveInputMode(storedMode: Int, legacyShizuku: Boolean): Int = when (storedMode) {
-            MODE_ROOT, MODE_SHIZUKU, MODE_WAYDROID -> storedMode
-            else -> if (legacyShizuku) MODE_SHIZUKU else MODE_ROOT
+        internal fun resolveInputMode(storedMode: Int, legacyShizuku: Boolean, isWaydroid: Boolean): Int = when {
+            storedMode == MODE_ROOT || storedMode == MODE_WAYDROID -> storedMode
+            isWaydroid -> MODE_WAYDROID
+            storedMode == MODE_SHIZUKU || legacyShizuku -> MODE_SHIZUKU
+            else -> MODE_ROOT
         }
 
         const val KEY_CTRL = "Ctrl"

@@ -221,7 +221,9 @@ class MainActivity : AppCompatActivity() {
         if (!RemoteServiceHelper.useShizuku) {
             Shell.getShell {
                 if (!KeymapConfig(this).isRootMode) return@getShell
-                if (Shizuku.pingBinder() || packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api") != null) {
+                if (!Environment.isWaydroid && (Shizuku.pingBinder() ||
+                        packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api") != null)
+                ) {
                     showAlertDialog(R.string.detected_shizuku, R.string.use_shizuku_for_activation, { _, _ ->
                         if (!KeymapConfig(this).isRootMode) return@showAlertDialog
                         RemoteServiceHelper.useShizuku = true
@@ -559,7 +561,11 @@ class MainActivity : AppCompatActivity() {
 
     fun chooseInputModeFromCompose(onChanged: () -> Unit) {
         val config = KeymapConfig(this)
-        val modes = intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_SHIZUKU, KeymapConfig.MODE_WAYDROID)
+        val modes = if (Environment.isWaydroid) {
+            intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_WAYDROID)
+        } else {
+            intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_SHIZUKU, KeymapConfig.MODE_WAYDROID)
+        }
         val labels = modes.map { mode ->
             getString(if (mode == KeymapConfig.MODE_WAYDROID && Environment.isWaydroid) {
                 R.string.input_mode_waydroid_detected

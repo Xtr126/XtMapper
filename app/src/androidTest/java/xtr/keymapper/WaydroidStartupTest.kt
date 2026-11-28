@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import xtr.keymapper.keymap.KeymapConfig
@@ -104,6 +105,32 @@ class WaydroidStartupTest {
         assertFalse("App UID must be rejected before protocol negotiation", versionRead.get())
         assertFalse(verified.get())
         assertFalse(RemoteServiceHelper.isWaydroidShellServiceReady)
+    }
+
+    @Test
+    fun detectedWaydroidDefaultsToCaptureWithFreshOrShizukuSettings() {
+        assumeTrue("Requires Waydroid properties", Environment.isWaydroid)
+        val preferenceName = "waydroid-default-test-${UUID.randomUUID()}"
+        val preferences = targetContext.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
+        val context = object : ContextWrapper(targetContext) {
+            override fun getSharedPreferences(name: String, mode: Int) = preferences
+        }
+        try {
+            assertTrue(KeymapConfig(context).isWaydroidMode)
+
+            preferences.edit().putBoolean("use_shizuku", true).apply()
+            assertTrue(KeymapConfig(context).isWaydroidMode)
+
+            preferences.edit().putInt("input_mode", KeymapConfig.MODE_SHIZUKU).apply()
+            val config = KeymapConfig(context)
+            assertTrue(config.isWaydroidMode)
+            assertFalse(config.useShizuku)
+
+            config.selectInputMode(KeymapConfig.MODE_ROOT)
+            assertTrue(KeymapConfig(context).isRootMode)
+        } finally {
+            targetContext.deleteSharedPreferences(preferenceName)
+        }
     }
 
     @Test
