@@ -52,10 +52,18 @@ apk=$(pm path "$pkg" | sed -n '1s/^package://p')
 package_info=$(dumpsys package "$pkg")
 lib_base=$(printf '%s\n' "$package_info" | sed -n 's/^    legacyNativeLibraryDir=//p')
 abi=$(printf '%s\n' "$package_info" | sed -n 's/^    primaryCpuAbi=//p')
-lib="$lib_base/$abi"
+case "$abi" in
+  arm64-v8a) isa=arm64 ;;
+  armeabi-v7a|armeabi) isa=arm ;;
+  x86|x86_64) isa=$abi ;;
+  *) echo "Unsupported APK ABI: $abi" >&2; exit 1 ;;
+esac
+lib="$lib_base/$isa"
 if [ -f "$apk" ] && [ -d "$lib" ]; then
   /system/bin/app_process "-Djava.class.path=$apk" "-Djava.library.path=$lib" \
     / xtr.keymapper.wayland.WaylandCaptureDiagnostics
+else
+  echo "APK or native library directory missing for $pkg" >&2
 fi
 ```
 

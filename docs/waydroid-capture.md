@@ -346,7 +346,9 @@ Use the script path displayed by the installed app. Capture requires a
 physical-key profile. The native surface uses the Android display size as its
 initial logical size with app ID `org.xtmapper.WaylandCapture`. Compare its
 actual KWin frame with the Waydroid content bounds at the configured host
-scale.
+scale. Capture ends if the compositor requires a maximized size that differs
+from the Android display or sets a fullscreen or resize limit below that size.
+Remove the conflicting rule and run the generated launcher again.
 
 On Android 17, hands-on testing confirmed that Ctrl+E opens the editor, opening
 it returns input control, and closing it resumes capture. A later hands-on
