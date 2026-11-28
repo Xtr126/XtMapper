@@ -23,6 +23,7 @@
 #include "xdg-shell-client.h"
 #include "pointer-constraints-client.h"
 #include "relative-pointer-client.h"
+#include "cursor-shape-client.h"
 
 namespace {
 constexpr char Tag[] = "xtmapper-wayland";
@@ -86,6 +87,7 @@ struct Overlay {
     bool pointerFocus = false;
     bool keyboardFocus = false;
     bool locked = false;
+    uint32_t pointerEnterSerial = 0;
     double pointerX = 0;
     double pointerY = 0;
     Clock::time_point configureDeadline;
@@ -124,6 +126,8 @@ struct Session {
     zwp_relative_pointer_manager_v1* relativeManager = nullptr;
     zwp_pointer_constraints_v1* constraints = nullptr;
     wl_pointer* pointer = nullptr;
+    wp_cursor_shape_manager_v1* cursorManager = nullptr;
+    wp_cursor_shape_device_v1* cursorDevice = nullptr;
     wl_keyboard* keyboard = nullptr;
     zwp_relative_pointer_v1* relativePointer = nullptr;
     uint32_t seatCapabilities = 0;
@@ -139,8 +143,9 @@ struct Session {
     Global seatGlobal{wl_seat_interface, 5};
     Global relativeGlobal{zwp_relative_pointer_manager_v1_interface};
     Global constraintsGlobal{zwp_pointer_constraints_v1_interface};
-    std::array<Global*, 6> globals{
-        &compositorGlobal, &shmGlobal, &shellGlobal, &seatGlobal, &relativeGlobal, &constraintsGlobal
+    Global cursorGlobal{wp_cursor_shape_manager_v1_interface};
+    std::array<Global*, 7> globals{
+        &compositorGlobal, &shmGlobal, &shellGlobal, &seatGlobal, &relativeGlobal, &constraintsGlobal, &cursorGlobal
     };
     Overlay overlay;
     std::array<wl_buffer*, 4> buffers{};
@@ -235,7 +240,7 @@ struct Session {
     static void removeGlobal(void* data, wl_registry*, uint32_t name) {
         auto& self = *static_cast<Session*>(data);
         for (const Global* global : self.globals) {
-            if (global->version && global->name == name) {
+            if (global != &self.cursorGlobal && global->version && global->name == name) {
                 __android_log_print(ANDROID_LOG_ERROR, Tag, "Wayland global removed: %s",
                         global->interface.name);
                 self.protocolFailed = true;
@@ -265,6 +270,7 @@ struct Session {
         seat = bind<wl_seat>(seatGlobal);
         relativeManager = bind<zwp_relative_pointer_manager_v1>(relativeGlobal);
         constraints = bind<zwp_pointer_constraints_v1>(constraintsGlobal);
+        cursorManager = bind<wp_cursor_shape_manager_v1>(cursorGlobal);
         if (!compositor || !shm || !shell || !seat) {
             __android_log_print(ANDROID_LOG_ERROR, Tag, "Missing required Wayland globals");
             return false;
@@ -304,6 +310,7 @@ struct Session {
         keyboard = wl_seat_get_keyboard(seat);
         if (!pointer || !keyboard || wl_pointer_add_listener(pointer, &pointerListener, this)
                 || wl_keyboard_add_listener(keyboard, &keyboardListener, this)) return false;
+        if (cursorManager) cursorDevice = wp_cursor_shape_manager_v1_get_pointer(cursorManager, pointer);
         if (relativeManager && constraints) {
             relativePointer = zwp_relative_pointer_manager_v1_get_relative_pointer(relativeManager, pointer);
             static const zwp_relative_pointer_v1_listener relativeListener{
@@ -404,7 +411,21 @@ struct Session {
         return true;
     }
 
+    void updateAimCursor() {
+        if (!cursorDevice || !overlay.pointerFocus) return;
+        if (overlay.locked) {
+            wl_pointer_set_cursor(pointer, overlay.pointerEnterSerial, nullptr, 0, 0);
+        } else {
+            wp_cursor_shape_device_v1_set_shape(cursorDevice, overlay.pointerEnterSerial,
+                    WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT);
+        }
+    }
+
     void hide() {
+        if (overlay.locked) {
+            overlay.locked = false;
+            updateAimCursor();
+        }
         if (overlay.lock) zwp_locked_pointer_v1_destroy(overlay.lock);
         if (overlay.toplevel) xdg_toplevel_destroy(overlay.toplevel);
         if (overlay.xdgSurface) xdg_surface_destroy(overlay.xdgSurface);
@@ -422,11 +443,13 @@ struct Session {
                 [](void* data, zwp_locked_pointer_v1*) {
                     auto& self = *static_cast<Session*>(data);
                     self.overlay.locked = self.overlay.pointerFocus;
+                    self.updateAimCursor();
                     self.notifyState();
                 },
                 [](void* data, zwp_locked_pointer_v1*) {
                     auto& self = *static_cast<Session*>(data);
                     self.overlay.locked = false;
+                    self.updateAimCursor();
                     self.resetDeltas();
                     self.notifyState();
                 },
@@ -438,6 +461,7 @@ struct Session {
             zwp_locked_pointer_v1_destroy(overlay.lock);
             overlay.lock = nullptr;
             overlay.locked = false;
+            updateAimCursor();
             resetDeltas();
         }
     }
@@ -447,7 +471,8 @@ struct Session {
         const WheelAxis& vertical = wheel[WL_POINTER_AXIS_VERTICAL_SCROLL];
         const double x = horizontal.hasDiscrete ? horizontal.discrete : horizontal.value / 10;
         const double y = vertical.hasDiscrete ? vertical.discrete : vertical.value / 10;
-        accumulate(Scroll, x, y, wheelX, wheelY);
+        // Wayland vertical scroll is positive down, while evdev REL_WHEEL is positive up.
+        accumulate(Scroll, x, -y, wheelX, wheelY);
         wheel = {};
     }
 
@@ -498,6 +523,8 @@ struct Session {
         if (relativePointer) zwp_relative_pointer_v1_destroy(relativePointer);
         if (constraints) zwp_pointer_constraints_v1_destroy(constraints);
         if (relativeManager) zwp_relative_pointer_manager_v1_destroy(relativeManager);
+        if (cursorDevice) wp_cursor_shape_device_v1_destroy(cursorDevice);
+        if (cursorManager) wp_cursor_shape_manager_v1_destroy(cursorManager);
         if (pointer) wl_pointer_destroy(pointer);
         if (keyboard) wl_keyboard_destroy(keyboard);
         if (seat) wl_seat_destroy(seat);
@@ -595,10 +622,12 @@ struct Session {
 };
 
 const wl_pointer_listener Session::pointerListener{
-    [](void* data, wl_pointer*, uint32_t, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
+    [](void* data, wl_pointer*, uint32_t serial, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
         auto& self = *static_cast<Session*>(data);
         if (!surface || surface != self.overlay.surface) return;
         self.overlay.pointerFocus = true;
+        self.overlay.pointerEnterSerial = serial;
+        self.updateAimCursor();
         self.overlay.pointerX = wl_fixed_to_double(x);
         self.overlay.pointerY = wl_fixed_to_double(y);
         self.syncPointerLock();

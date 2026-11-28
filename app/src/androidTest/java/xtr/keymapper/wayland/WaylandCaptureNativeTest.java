@@ -61,6 +61,14 @@ public final class WaylandCaptureNativeTest {
                     protocol.show();
                     observer.awaitState(7, active);
 
+                    protocol.write(protocol.pointer, 8, 0, 1);
+                    protocol.write(protocol.pointer, 4, 2, 0, 10 * 256);
+                    protocol.write(protocol.pointer, 5);
+                    assertEquals("7:-1", observer.scroll.poll(5, TimeUnit.SECONDS));
+                    protocol.write(protocol.pointer, 4, 3, 0, -10 * 256);
+                    protocol.write(protocol.pointer, 5);
+                    assertEquals("7:1", observer.scroll.poll(5, TimeUnit.SECONDS));
+
                     protocol.write(protocol.keyboard, 3, 2, 100, 16, 1);
                     assertEquals("7:16:1", observer.keys.poll(5, TimeUnit.SECONDS));
 
@@ -92,6 +100,7 @@ public final class WaylandCaptureNativeTest {
     private static final class Observer implements WaylandCaptureNative.Callback {
         final BlockingQueue<String> states = new LinkedBlockingQueue<>();
         final BlockingQueue<String> keys = new LinkedBlockingQueue<>();
+        final BlockingQueue<String> scroll = new LinkedBlockingQueue<>();
         final BlockingQueue<String> relative = new LinkedBlockingQueue<>();
 
         @Override
@@ -102,6 +111,7 @@ public final class WaylandCaptureNativeTest {
         @Override
         public void onEvent(long generation, int type, int code, double x, double y) {
             if (type == WaylandCaptureNative.KEY) keys.add(generation + ":" + code + ":" + (int) x);
+            if (type == WaylandCaptureNative.SCROLL) scroll.add(generation + ":" + (int) y);
             if (type == WaylandCaptureNative.RELATIVE) {
                 relative.add(generation + ":" + (int) x + ":" + (int) y);
             }
@@ -128,6 +138,7 @@ public final class WaylandCaptureNativeTest {
         private int seat;
         private int relativeManager;
         private int constraints;
+        private int cursorDevice;
         private int pointer;
         private int keyboard;
         private int relativePointer;
@@ -150,6 +161,7 @@ public final class WaylandCaptureNativeTest {
             global(4, "wl_seat", 5);
             global(5, "zwp_relative_pointer_manager_v1", 1);
             global(6, "zwp_pointer_constraints_v1", 1);
+            global(7, "wp_cursor_shape_manager_v1", 1);
             write(initialSync, 0, 1);
             write(1, 1, initialSync);
             compositor = boundObject();
@@ -158,6 +170,7 @@ public final class WaylandCaptureNativeTest {
             seat = boundObject();
             relativeManager = boundObject();
             constraints = boundObject();
+            int cursorManager = boundObject();
             int capabilitySync = request(1, 0).getInt();
             write(shm, 0, 0);
             write(seat, 0, 3);
@@ -165,6 +178,9 @@ public final class WaylandCaptureNativeTest {
             write(1, 1, capabilitySync);
             pointer = request(seat, 0).getInt();
             keyboard = request(seat, 1).getInt();
+            ByteBuffer cursorArgs = request(cursorManager, 1);
+            cursorDevice = cursorArgs.getInt();
+            assertEquals(pointer, cursorArgs.getInt());
             relativePointer = request(relativeManager, 1).getInt();
         }
 
@@ -204,6 +220,7 @@ public final class WaylandCaptureNativeTest {
             request(surface, 6);
             write(keyboard, 1, 1, surface, 0);
             write(pointer, 0, 1, surface, 320 * 256, 240 * 256);
+            expectDefaultCursor();
         }
 
         void hide() throws IOException {
@@ -218,10 +235,20 @@ public final class WaylandCaptureNativeTest {
             assertEquals(surface, args.getInt());
             assertEquals(pointer, args.getInt());
             write(pointerLock, 0);
+            ByteBuffer cursor = request(pointer, 0);
+            assertEquals(1, cursor.getInt());
+            assertEquals(0, cursor.getInt());
         }
 
         void unlockPointer() throws IOException {
             request(pointerLock, 0);
+            expectDefaultCursor();
+        }
+
+        private void expectDefaultCursor() throws IOException {
+            ByteBuffer shape = request(cursorDevice, 1);
+            assertEquals(1, shape.getInt()); // Latest enter serial.
+            assertEquals(1, shape.getInt()); // Default cursor shape.
         }
 
         private int boundObject() throws IOException {

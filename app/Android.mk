@@ -83,7 +83,8 @@ wayland_src := $(JNI_SRC_PATH)/third-party/wayland/src
 wayland_generated := $(JNI_SRC_PATH)/third-party/wayland/generated
 wayland_includes := $(wayland_src) $(wayland_generated)
 wayland_core := connection.c wayland-client.c wayland-os.c wayland-util.c
-wayland_protocol := wayland-protocol.c xdg-shell-protocol.c pointer-constraints-protocol.c relative-pointer-protocol.c
+wayland_protocol := wayland-protocol.c xdg-shell-protocol.c pointer-constraints-protocol.c relative-pointer-protocol.c \
+                    cursor-shape-protocol.c tablet-protocol.c
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := xtmapper_wayland_client

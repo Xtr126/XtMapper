@@ -51,6 +51,9 @@ generate_protocol xdg-shell xdg-shell-client xdg-shell-protocol private-code
 generate_protocol pointer-constraints-unstable-v1 pointer-constraints-client pointer-constraints-protocol private-code
 generate_protocol relative-pointer-unstable-v1 relative-pointer-client relative-pointer-protocol private-code
 
+generate_protocol cursor-shape-v1 cursor-shape-client cursor-shape-protocol private-code
+"$scanner" -s private-code "$xml/tablet-v2.xml" "$stage/wayland/generated/tablet-protocol.c"
+
 cp "$ffi/LICENSE" "$stage/libffi/"
 cp "$ffi/include/"{ffi_cfi.h,ffi_common.h,tramp.h} "$stage/libffi/include/"
 cp "$ffi/src/"{closures.c,dlmalloc.c,java_raw_api.c,prep_cif.c,raw_api.c,tramp.c,types.c} "$stage/libffi/src/"

@@ -361,14 +361,15 @@ scale. Release builds keep mapping disabled while device qualification is
 in progress.
 
 On Android 17, hands-on testing confirmed that Ctrl+E opens the editor, opening
-it returns input control, and closing it resumes capture. The same run found
-that new regular key and WASD D-pad mappings did not generate the expected
-input. Retest both with physical input after updating the app and shell server.
+it returns input control, and closing it resumes capture. A later hands-on
+test confirmed keyboard mappings work after the Wayland key routing fix.
+The native backend now converts vertical scroll to the evdev convention and
+hides the cursor while aim owns a pointer lock when cursor-shape is available.
+Verify both behaviors with physical mouse input on the host compositor.
 
 Before enabling capture in release builds, verify controlled transparency and
-placement, a physical key or button mapped through XtMapper to Android touch,
-hardware AZERTY rebinding, and cleanup when capture hides, the editor opens,
-or the compositor disconnects. Verify authenticated automatic Default startup
+placement, physical mouse mapping, hardware AZERTY rebinding, and cleanup
+when capture hides or the compositor disconnects. Verify authenticated automatic Default startup
 on Android 14 or later, with the last-selected profile preserved. Repeat the
 launcher smoke check with a release APK and verify Root and Shizuku startup.
 
