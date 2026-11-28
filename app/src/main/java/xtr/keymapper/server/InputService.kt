@@ -364,10 +364,14 @@ class InputService @Throws(RemoteException::class) constructor(
      * Called from native code when keyboard is grabbed
      */
     fun sendKeyboardEvent(codeName: String, action: Int) {
+        dispatchKeyboardEvent(codeName, action, capturedByWayland = false)
+    }
+
+    private fun dispatchKeyboardEvent(codeName: String, action: Int, capturedByWayland: Boolean) {
         val actionStr = if (action == DOWN) "DOWN" else "UP"
         val line = "EV_KEY $codeName $actionStr"
         try {
-            if (shouldHandleMappedKeyboardEvent(stopEvents, isKeyboardBlocked)) {
+            if (shouldHandleMappedKeyboardEvent(stopEvents, isKeyboardBlocked, capturedByWayland)) {
                 keyEventHandler.handleEvent(line)
             } else {
                 keyEventHandler.handleKeyboardShortcutEvent(line)
@@ -413,7 +417,7 @@ class InputService @Throws(RemoteException::class) constructor(
         } else {
             waylandKeys.remove(code)
         } ?: return
-        sendKeyboardEvent(label, if (pressed) DOWN else UP)
+        dispatchKeyboardEvent(label, if (pressed) DOWN else UP, capturedByWayland = true)
     }
 
     internal fun onWaylandButton(code: Int, pressed: Boolean) {
@@ -449,5 +453,8 @@ class InputService @Throws(RemoteException::class) constructor(
     }
 }
 
-internal fun shouldHandleMappedKeyboardEvent(stopEvents: Boolean, isKeyboardBlocked: Boolean): Boolean =
-    !stopEvents && isKeyboardBlocked
+internal fun shouldHandleMappedKeyboardEvent(
+    stopEvents: Boolean,
+    isKeyboardBlocked: Boolean,
+    capturedByWayland: Boolean = false,
+): Boolean = !stopEvents && (isKeyboardBlocked || capturedByWayland)
