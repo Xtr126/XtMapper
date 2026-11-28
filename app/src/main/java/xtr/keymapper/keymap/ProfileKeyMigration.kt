@@ -2,6 +2,7 @@ package xtr.keymapper.keymap
 
 import xtr.keymapper.keymap.element.Camera
 import xtr.keymapper.keymap.element.Dpad
+import xtr.keymapper.keymap.element.MouseAimConfig
 import xtr.keymapper.keymap.element.ShiftKey
 import xtr.keymapper.keymap.element.SwipeKey
 import xtr.keymapper.macro.MacroIdUtils
@@ -23,8 +24,14 @@ internal class ProfileKeyMigration(
     private val slots = sourceLines.sorted().flatMap(::slotsInLine).filterNot {
         it.binding.kind == Kind.CAMERA && it.binding.original.isMouseShortcut()
     }
+    private val hasMouseAim = sourceLines.any { nonSpace.find(it)?.value == MouseAimConfig.TAG }
+    private fun ProfileShortcut.isInactiveAim() =
+        !hasMouseAim && (this == ProfileShortcut.AIM || this == ProfileShortcut.GRAVE_AIM)
+
     private val shortcutBindings = ProfileShortcut.entries.mapNotNull { shortcut ->
-        shortcuts[shortcut]?.takeUnless { shortcut == ProfileShortcut.AIM && it.isMouseShortcut() }
+        shortcuts[shortcut]?.takeUnless {
+            shortcut.isInactiveAim() || shortcut == ProfileShortcut.AIM && it.isMouseShortcut()
+        }
             ?.let { Binding(Kind.SHORTCUT, it, shortcut) }
     }
     val bindings: List<Binding> = slots.map(Slot::binding) + shortcutBindings
@@ -61,7 +68,11 @@ internal class ProfileKeyMigration(
             // Two otherwise identical records may collapse after rebinding. Ask for distinct keys.
             if (!copy.add(rewritten)) return null
         }
-        val keys = ProfileShortcut.entries.associateWith { shortcuts[it] }.toMutableMap()
+        val keys = ProfileShortcut.entries.associateWith { shortcut ->
+            shortcuts[shortcut]?.takeUnless {
+                shortcut.isInactiveAim() && !ProfileShortcuts.matches(shortcut, it)
+            }
+        }.toMutableMap()
         shortcutBindings.forEachIndexed { index, binding ->
             keys[binding.shortcut!!] = replacements.getValue(slots.size + index)
         }

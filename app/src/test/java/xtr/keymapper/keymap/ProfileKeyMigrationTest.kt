@@ -62,6 +62,36 @@ class ProfileKeyMigrationTest {
     }
 
     @Test
+    fun ignoresTheBlankMouseAimShortcutSavedBySettings() {
+        val settings = KeymapConfig(null).apply { mouseAimShortcutKey = "KEY_ " }
+        val migration = ProfileKeyMigration(
+            setOf("MOUSE_AIM 100 100 1 200 200 300 300"),
+            ProfileShortcuts.fromSettings(settings)
+        )
+        assertFalse(migration.bindings.any { it.shortcut == ProfileShortcut.AIM })
+        migration.keepUnchangedBindings()
+        val copy = KeymapProfiles.parse(migration.buildCopy())
+        assertTrue(copy.isNativeWaylandReady())
+        assertNull(copy.waydroidShortcuts?.get(ProfileShortcut.AIM))
+    }
+
+    @Test
+    fun skipsInactiveMouseAimShortcutsAndKeepsTheCopyUsable() {
+        val settings = KeymapConfig(null).apply {
+            mouseAimShortcutKey = "KEY_ "
+            keyGraveMouseAim = true
+        }
+        val migration = ProfileKeyMigration(setOf("KEY_X 10 20 0"), ProfileShortcuts.fromSettings(settings))
+        assertFalse(migration.bindings.any { it.shortcut == ProfileShortcut.AIM || it.shortcut == ProfileShortcut.GRAVE_AIM })
+        migration.keepUnchangedBindings()
+
+        val copy = KeymapProfiles.parse(migration.buildCopy())
+        assertTrue(copy.isNativeWaylandReady())
+        assertNull(copy.waydroidShortcuts?.get(ProfileShortcut.AIM))
+        assertEquals("KEY_GRAVE", copy.waydroidShortcuts?.get(ProfileShortcut.GRAVE_AIM))
+    }
+
+    @Test
     fun rebindsEachKeyboardCategoryAndCopiesOtherLines() {
         val untouched = setOf(
             "APPLICATION xtr.keymapper.test",
@@ -72,6 +102,7 @@ class ProfileKeyMigrationTest {
         )
         val source = untouched + setOf(
             "KEY_A 10 20 0",
+            "MOUSE_AIM 100 100 1 200 200 300 300",
             "DPAD 1 2 3 4 5 6 7 KEY_W KEY_S KEY_A KEY_D",
             "SWIPE_KEY A 20 30 S 40 50",
             "SHIFT_KEY Q 25 35 E 45 55 150",

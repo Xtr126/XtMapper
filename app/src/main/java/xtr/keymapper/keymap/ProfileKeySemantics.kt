@@ -70,7 +70,7 @@ internal class ProfileShortcuts(private val keys: Map<ProfileShortcut, String?>)
                 ProfileShortcut.EDITOR to config.launchEditorShortcutKey,
                 ProfileShortcut.SWITCH to config.switchProfileShortcutKey,
                 ProfileShortcut.BLOCK to config.blockKeyboardShortcutKey,
-                ProfileShortcut.AIM to config.mouseAimShortcutKey?.takeIf { it.length > 4 },
+                ProfileShortcut.AIM to config.mouseAimShortcutKey?.trim()?.takeUnless { it.isEmpty() || it == "KEY_" },
                 ProfileShortcut.GRAVE_AIM to "KEY_GRAVE".takeIf { config.keyGraveMouseAim }
             )
         )
