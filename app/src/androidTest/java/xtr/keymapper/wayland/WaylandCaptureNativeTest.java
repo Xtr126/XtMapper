@@ -8,6 +8,8 @@ import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.os.ParcelFileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
@@ -92,8 +94,43 @@ public final class WaylandCaptureNativeTest {
 
                     protocol.write(protocol.keyboard, 3, 3, 100, 16, 0);
                     compositor.shutdownOutput();
-                    observer.awaitState(8, 0);
+                    observer.awaitState(8, WaylandCaptureNative.DISCONNECTED);
                     assertNull(observer.keys.poll());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void remapsWithoutBufferReleaseAndStopsOnIncompatibleMaximizedSize() throws Exception {
+        String address = "xtmapper-wayland-test-" + UUID.randomUUID();
+        try (LocalServerSocket server = new LocalServerSocket(address);
+             LocalSocket client = new LocalSocket()) {
+            client.connect(new LocalSocketAddress(address));
+            try (LocalSocket compositor = server.accept()) {
+                compositor.setSoTimeout(5000);
+                FakeCompositor protocol = new FakeCompositor(compositor);
+                Observer observer = new Observer();
+                int fd = ParcelFileDescriptor.dup(client.getFileDescriptor()).detachFd();
+                try (WaylandCaptureNative capture = new WaylandCaptureNative(fd, observer)) {
+                    protocol.setup();
+                    int connected = WaylandCaptureNative.CONNECTED
+                            | WaylandCaptureNative.RELATIVE_POINTER_AVAILABLE;
+                    int active = connected | WaylandCaptureNative.MAPPED
+                            | WaylandCaptureNative.KEYBOARD_FOCUS | WaylandCaptureNative.POINTER_FOCUS;
+                    observer.awaitState(0, connected);
+                    for (int i = 1; i <= 9; i += 2) {
+                        capture.setVisible(true, i, false, 640, 480);
+                        protocol.show();
+                        observer.awaitState(i, active);
+                        capture.setVisible(false, i + 1, false, 0, 0);
+                        protocol.hide();
+                        observer.awaitState(i + 1, connected);
+                    }
+                    capture.setVisible(true, 11, false, 640, 480);
+                    protocol.beginShow();
+                    protocol.configure(800, 600, 1); // xdg_toplevel maximized
+                    observer.awaitState(11, WaylandCaptureNative.DISCONNECTED);
                 }
             }
         }
@@ -146,6 +183,7 @@ public final class WaylandCaptureNativeTest {
         private int relativePointer;
         private int pointerLock;
         private int surface;
+        private int overlayBuffer;
         private int xdgSurface;
         private int toplevel;
 
@@ -201,7 +239,7 @@ public final class WaylandCaptureNativeTest {
             assertEquals(42, request(shell, 3).getInt());
         }
 
-        void show() throws IOException {
+        void beginShow() throws IOException {
             surface = request(compositor, 0).getInt();
             xdgSurface = request(shell, 2).getInt();
             toplevel = request(xdgSurface, 1).getInt();
@@ -210,11 +248,22 @@ public final class WaylandCaptureNativeTest {
             assertEquals(640, request(toplevel, 7).getInt());
             assertEquals(640, request(toplevel, 8).getInt());
             request(surface, 6);
-            write(toplevel, 0, 640, 480, 0);
+        }
+
+        void configure(int width, int height, int... states) throws IOException {
+            ByteBuffer args = buffer(12 + states.length * 4)
+                    .putInt(width).putInt(height).putInt(states.length * 4);
+            for (int state : states) args.putInt(state);
+            write(toplevel, 0, args);
             write(xdgSurface, 0, 1);
+        }
+
+        void show() throws IOException {
+            beginShow();
+            configure(0, 0);
             request(xdgSurface, 4);
             int pool = request(shm, 0).getInt();
-            request(pool, 0);
+            overlayBuffer = request(pool, 0).getInt();
             request(pool, 1);
             request(xdgSurface, 3);
             request(surface, 1);
@@ -233,6 +282,7 @@ public final class WaylandCaptureNativeTest {
             request(toplevel, 0);
             request(xdgSurface, 0);
             request(surface, 0);
+            request(overlayBuffer, 0);
         }
 
         void lockPointer() throws IOException {
@@ -272,14 +322,34 @@ public final class WaylandCaptureNativeTest {
 
         private ByteBuffer request(int expectedObject, int expectedOpcode) throws IOException {
             byte[] header = new byte[8];
-            input.readFully(header);
+            readAndCloseDescriptors(header);
             ByteBuffer fields = ByteBuffer.wrap(header).order(ByteOrder.nativeOrder());
             assertEquals(expectedObject, fields.getInt());
             int packed = fields.getInt();
             assertEquals(expectedOpcode, packed & 0xffff);
             byte[] body = new byte[(packed >>> 16) - 8];
-            input.readFully(body);
+            readAndCloseDescriptors(body);
             return ByteBuffer.wrap(body).order(ByteOrder.nativeOrder());
+        }
+
+        private void readAndCloseDescriptors(byte[] bytes) throws IOException {
+            try {
+                input.readFully(bytes);
+            } finally {
+                FileDescriptor[] descriptors = socket.getAncillaryFileDescriptors();
+                if (descriptors != null) {
+                    IOException failure = null;
+                    for (FileDescriptor fd : descriptors) {
+                        try {
+                            Os.close(fd);
+                        } catch (ErrnoException e) {
+                            if (failure == null) failure = new IOException("Cannot close Wayland descriptor", e);
+                            else failure.addSuppressed(e);
+                        }
+                    }
+                    if (failure != null) throw failure;
+                }
+            }
         }
 
         void write(int object, int opcode, int... args) throws IOException {

@@ -12,6 +12,7 @@ public final class WaylandCaptureNative implements AutoCloseable {
     public static final int POINTER_FOCUS = 1 << 3;
     public static final int POINTER_LOCKED = 1 << 4;
     public static final int RELATIVE_POINTER_AVAILABLE = 1 << 5;
+    public static final int DISCONNECTED = 1 << 6;
 
     public static final int KEY = 1;
     public static final int BUTTON = 2;

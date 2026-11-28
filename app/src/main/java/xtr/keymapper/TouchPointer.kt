@@ -122,6 +122,7 @@ class TouchPointer : Service() {
         val targetProfile = selectedProfile ?: KeymapProfiles(this).getLastSelectedProfile()
         val keymapProfile = KeymapProfiles(this).getProfile(targetProfile, true)
         connectRemoteService(keymapProfile)
+        if (!isRunning || activeInstance !== this) return START_NOT_STICKY
 
         if (displayListener == null) displayListener = object :
             DisplayListener {
@@ -439,6 +440,14 @@ class TouchPointer : Service() {
                 val activity = activityCallback
                 stopKeymapper()
                 activity?.showWaydroidCaptureFocusNotice()
+            }
+        }
+
+        override fun onWaydroidCaptureDisconnected() {
+            mHandler.post {
+                if (activeInstance !== this@TouchPointer) return@post
+                Toast.makeText(this@TouchPointer, R.string.waydroid_capture_unavailable, Toast.LENGTH_LONG).show()
+                stopKeymapper()
             }
         }
 

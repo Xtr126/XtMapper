@@ -257,6 +257,10 @@ class RemoteService @JvmOverloads constructor(
         waylandCapture = WaylandCaptureNative(fd, object : WaylandCaptureNative.Callback {
             override fun onState(generation: Long, state: Int) {
                 mHandler.post {
+                    if (state == WaylandCaptureNative.DISCONNECTED) {
+                        if (waylandCapture != null) terminateWaydroidDaemon(clientAlive = true, disconnected = true)
+                        return@post
+                    }
                     if (generation == waylandGeneration) {
                         val previous = waylandState
                         waylandState = state
@@ -466,7 +470,8 @@ class RemoteService @JvmOverloads constructor(
                     XtLogger.info(TAG, "ignored death notification of a replaced client Binder")
                     return@post
                 }
-                stopServer(true, clientAlive = false)
+                if (nativeWaylandFd != null) terminateWaydroidDaemon(clientAlive = false)
+                else stopServer(true, clientAlive = false)
             }
         }
     }
@@ -750,19 +755,7 @@ class RemoteService @JvmOverloads constructor(
             mStartRequestSequence.incrementAndGet()
         }
         if (nativeWaylandFd != null) {
-            mHandler.post {
-                try {
-                    stopServer(true)
-                } finally {
-                    try {
-                        waylandCapture?.close()
-                    } finally {
-                        waylandCapture = null
-                        XtLogger.endSession(SessionStates.STATUS_SERVICE_STOP)
-                        System.exit(0)
-                    }
-                }
-            }
+            mHandler.post { terminateWaydroidDaemon(clientAlive = true) }
         } else if (usesLegacyWaylandInput) {
             val session = mInputService.owner()
             if (session == null) {
@@ -799,6 +792,30 @@ class RemoteService @JvmOverloads constructor(
         }
     }
 
+    private fun terminateWaydroidDaemon(clientAlive: Boolean, disconnected: Boolean = false) {
+        synchronized(mStartRequestLock) {
+            destroyRequested = true
+            mStartRequestSequence.incrementAndGet()
+        }
+        val callback = mInputService.get()?.callback
+        try {
+            OrderedCleanup.run(
+                "stop Waydroid input service" to { stopServer(true, clientAlive) },
+                "close Waydroid capture" to {
+                    val capture = waylandCapture
+                    waylandCapture = null
+                    capture?.close()
+                },
+                "notify Waydroid disconnect" to {
+                    if (disconnected) callback?.onWaydroidCaptureDisconnected()
+                },
+            )
+        } finally {
+            XtLogger.endSession(SessionStates.STATUS_SERVICE_STOP)
+            System.exit(0)
+        }
+    }
+
     /**
      * Stops the remote server asynchronously on the main handler.
      */
@@ -832,6 +849,7 @@ class RemoteService @JvmOverloads constructor(
                 "hide Waydroid capture" to { setWaylandVisible(false, service) },
                 "hide input cursor" to { service?.hideCursor() },
                 "stop input service" to { service?.stop() },
+                "stop touchpad" to { service?.stopTouchpad() },
                 "clear input service slot" to { mInputService.clear() },
                 "disable client pointer" to {
                     if (clientAlive) service?.callback?.disablePointer()
@@ -941,8 +959,8 @@ class RemoteService @JvmOverloads constructor(
     }
 
     companion object {
-        // Keep the version distinct from daemons without the capture focus callback.
-        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_002
+        // Keep the version distinct from daemons without terminal capture notifications.
+        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_003
         const val TAG = "xtmapper-server"
         private const val WAYLAND_INPUT_FOCUS = WaylandCaptureNative.MAPPED or
             WaylandCaptureNative.KEYBOARD_FOCUS or WaylandCaptureNative.POINTER_FOCUS

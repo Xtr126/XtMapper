@@ -78,6 +78,7 @@ class KeyEventHandler(private val mInput: IInputInterface) {
     }
 
     internal fun cancelPendingActions() {
+        dpadHandlers?.forEach { it?.cancelPendingEvents() }
         eventHandler?.removeCallbacksAndMessages(null)
         shiftKeyHandlers?.forEach { it.stop(mInput, pidProvider) }
         synchronized(macroLock) {

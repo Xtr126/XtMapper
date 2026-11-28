@@ -33,7 +33,7 @@ using namespace std::chrono_literals;
 
 enum State {
     Connected = 1, Mapped = 2, KeyboardFocus = 4, PointerFocus = 8,
-    PointerLocked = 16, RelativeAvailable = 32,
+    PointerLocked = 16, RelativeAvailable = 32, Disconnected = 64,
 };
 enum Input { Key = 1, Button, Absolute, Relative, Scroll };
 
@@ -81,6 +81,11 @@ struct Overlay {
     xdg_surface* xdgSurface = nullptr;
     xdg_toplevel* toplevel = nullptr;
     zwp_locked_pointer_v1* lock = nullptr;
+    wl_buffer* buffer = nullptr;
+    int32_t configuredWidth = 0;
+    int32_t configuredHeight = 0;
+    bool maximized = false;
+    bool limitsConfiguredSize = false;
     uint32_t width = 0;
     uint32_t height = 0;
     bool mapped = false;
@@ -133,6 +138,7 @@ struct Session {
     uint32_t seatCapabilities = 0;
     bool argb = false;
     bool connected = false;
+    bool disconnected = false;
     bool callbackFailed = false;
     bool protocolFailed = false;
     int lastState = -1;
@@ -148,7 +154,6 @@ struct Session {
         &compositorGlobal, &shmGlobal, &shellGlobal, &seatGlobal, &relativeGlobal, &constraintsGlobal, &cursorGlobal
     };
     Overlay overlay;
-    std::array<wl_buffer*, 4> buffers{};
     std::array<WheelAxis, 2> wheel{};
     double wheelX = 0;
     double wheelY = 0;
@@ -158,6 +163,7 @@ struct Session {
     explicit Session(int fd) : socket(fd) {}
 
     int state() const {
+        if (disconnected) return Disconnected;
         int result = connected ? Connected : 0;
         if (connected && relativePointer && constraints) result |= RelativeAvailable;
         if (overlay.mapped) result |= Mapped;
@@ -333,8 +339,6 @@ struct Session {
     }
 
     bool attach(uint32_t width, uint32_t height) {
-        auto slot = std::find(buffers.begin(), buffers.end(), nullptr);
-        if (slot == buffers.end()) return false;
         const uint32_t size = width * height * 4;
         Fd memory(static_cast<int>(syscall(SYS_memfd_create, "xtmapper-wayland", MFD_CLOEXEC)));
         if (memory.value < 0 || ftruncate(memory.value, size) != 0) {
@@ -348,12 +352,11 @@ struct Session {
                 WL_SHM_FORMAT_ARGB8888);
         wl_shm_pool_destroy(pool);
         if (!buffer) return false;
-        *slot = buffer;
+        overlay.buffer = buffer;
         static const wl_buffer_listener listener{[](void* data, wl_buffer* released) {
             auto& self = *static_cast<Session*>(data);
-            auto bufferSlot = std::find(self.buffers.begin(), self.buffers.end(), released);
             wl_buffer_destroy(released);
-            if (bufferSlot != self.buffers.end()) *bufferSlot = nullptr;
+            self.overlay.buffer = nullptr;
         }};
         if (wl_buffer_add_listener(buffer, &listener, this)) return false;
         overlay.width = width;
@@ -381,7 +384,21 @@ struct Session {
                 auto& self = *static_cast<Session*>(data);
                 if (self.protocolFailed) return;
                 xdg_surface_ack_configure(surface, serial);
-                if (self.overlay.mapped) return;
+                const auto& overlay = self.overlay;
+                const int32_t width = overlay.configuredWidth > 0 ? overlay.configuredWidth : self.active.width;
+                const int32_t height = overlay.configuredHeight > 0 ? overlay.configuredHeight : self.active.height;
+                const bool incompatible = overlay.maximized
+                        ? width != self.active.width || height != self.active.height
+                        : overlay.limitsConfiguredSize && (width < self.active.width || height < self.active.height);
+                // A different extent cannot be aligned with the Android display reliably.
+                if (incompatible) {
+                    __android_log_print(ANDROID_LOG_ERROR, Tag,
+                            "Compositor size %dx%d conflicts with capture size %dx%d",
+                            width, height, self.active.width, self.active.height);
+                    self.protocolFailed = true;
+                    return;
+                }
+                if (overlay.mapped) return;
                 if (!self.attach(self.active.width, self.active.height)) {
                     self.protocolFailed = true;
                     return;
@@ -391,7 +408,19 @@ struct Session {
             },
         };
         static const xdg_toplevel_listener toplevelListener{
-            [](void*, xdg_toplevel*, int32_t, int32_t, wl_array*) {},
+            [](void* data, xdg_toplevel*, int32_t width, int32_t height, wl_array* states) {
+                auto& overlay = static_cast<Session*>(data)->overlay;
+                overlay.configuredWidth = width;
+                overlay.configuredHeight = height;
+                overlay.maximized = false;
+                overlay.limitsConfiguredSize = false;
+                const auto* values = static_cast<const uint32_t*>(states->data);
+                for (size_t i = 0; i < states->size / sizeof(*values); ++i) {
+                    overlay.maximized |= values[i] == XDG_TOPLEVEL_STATE_MAXIMIZED;
+                    overlay.limitsConfiguredSize |= values[i] == XDG_TOPLEVEL_STATE_FULLSCREEN ||
+                            values[i] == XDG_TOPLEVEL_STATE_RESIZING;
+                }
+            },
             [](void* data, xdg_toplevel*) { static_cast<Session*>(data)->protocolFailed = true; },
         };
         overlay.surface = wl_compositor_create_surface(compositor);
@@ -430,6 +459,8 @@ struct Session {
         if (overlay.toplevel) xdg_toplevel_destroy(overlay.toplevel);
         if (overlay.xdgSurface) xdg_surface_destroy(overlay.xdgSurface);
         if (overlay.surface) wl_surface_destroy(overlay.surface);
+        // Each buffer has its own memfd, so a later overlay never reuses its storage.
+        if (overlay.buffer) wl_buffer_destroy(overlay.buffer);
         overlay = {};
         resetDeltas();
     }
@@ -517,9 +548,6 @@ struct Session {
     void disconnect() {
         if (!display) return;
         hide();
-        for (wl_buffer* buffer : buffers) {
-            if (buffer) wl_buffer_destroy(buffer);
-        }
         if (relativePointer) zwp_relative_pointer_v1_destroy(relativePointer);
         if (constraints) zwp_pointer_constraints_v1_destroy(constraints);
         if (relativeManager) zwp_relative_pointer_manager_v1_destroy(relativeManager);
@@ -615,6 +643,7 @@ struct Session {
         session.disconnect();
         session.overlay = {};
         session.connected = false;
+        session.disconnected = true;
         session.notifyState();
         session.vm->DetachCurrentThread();
         return nullptr;
