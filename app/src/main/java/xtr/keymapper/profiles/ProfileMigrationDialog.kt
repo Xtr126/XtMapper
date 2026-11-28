@@ -2,6 +2,7 @@ package xtr.keymapper.profiles
 
 import android.content.Context
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -11,7 +12,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.divider.MaterialDivider
 import xtr.keymapper.R
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfiles
@@ -29,7 +33,7 @@ internal object ProfileMigrationDialog {
         val migration = ProfileKeyMigration(source, shortcuts)
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val padding = (24 * resources.displayMetrics.density).toInt()
+            val padding = context.dp(24)
             setPadding(padding, 0, padding, padding)
             descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
             isFocusableInTouchMode = true
@@ -48,6 +52,22 @@ internal object ProfileMigrationDialog {
             setText(R.string.waydroid_profile_keep_bindings)
         }
         content.addView(keepBindings)
+        val bindingList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        if (migration.bindings.isNotEmpty()) {
+            val card = MaterialCardView(context).apply {
+                radius = context.dp(20).toFloat()
+                cardElevation = 0f
+                strokeWidth = 0
+                clipToOutline = true
+                setCardBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainer))
+                addView(bindingList)
+            }
+            content.addView(card, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = context.dp(8) })
+        }
+        val inflater = LayoutInflater.from(context)
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.waydroid_profile_copy_title)
             .setView(scroll)
@@ -57,8 +77,15 @@ internal object ProfileMigrationDialog {
         var activeIndex: Int? = null
         var finishBinding: (() -> Unit)? = null
         val refreshBindings = migration.bindings.mapIndexed { index, binding ->
-            with(Button(context)) {
-                isAllCaps = false
+            if (index > 0) {
+                bindingList.addView(MaterialDivider(context).apply {
+                    dividerInsetStart = context.dp(16)
+                    dividerInsetEnd = context.dp(16)
+                })
+            }
+            val row = inflater.inflate(R.layout.waydroid_profile_binding_row, bindingList, false) as Button
+            bindingList.addView(row)
+            with(row) {
                 val label = context.getString(binding.title())
                 fun showBinding() {
                     val replacement = migration.replacement(index)
@@ -80,7 +107,6 @@ internal object ProfileMigrationDialog {
                     context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
                     text = context.getString(R.string.waydroid_profile_press_key, label, binding.original)
                 }
-                content.addView(this)
                 ::showBinding
             }
         }
@@ -122,6 +148,9 @@ internal object ProfileMigrationDialog {
         }
         dialog.show()
     }
+
+    private fun Context.dp(value: Int) =
+        (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun ProfileKeyMigration.Binding.title(): Int {
         return when (kind) {
