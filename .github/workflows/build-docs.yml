@@ -8,11 +8,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout your repository using git
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
         with:
           repository: Xtr126/XtMapper-docs
-          
+
       - name: Install, build, and upload your site
-        uses: withastro/action@v6
-        with:
-            package-manager: pnpm@latest
+        uses: withastro/action@v6.1.4
