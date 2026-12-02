@@ -442,7 +442,7 @@ struct Session {
 
     void updateAimCursor() {
         if (!cursorDevice || !overlay.pointerFocus) return;
-        if (overlay.locked) {
+        if (overlay.locked || active.lockPointer) {
             wl_pointer_set_cursor(pointer, overlay.pointerEnterSerial, nullptr, 0, 0);
         } else {
             wp_cursor_shape_device_v1_set_shape(cursorDevice, overlay.pointerEnterSerial,
@@ -534,6 +534,7 @@ struct Session {
         if (requested.generation == active.generation && requested.visible && active.visible &&
                 requested.width == active.width && requested.height == active.height && overlay.surface) {
             active = requested;
+            updateAimCursor();
             syncPointerLock();
             notifyState();
             notifyAbsolute();

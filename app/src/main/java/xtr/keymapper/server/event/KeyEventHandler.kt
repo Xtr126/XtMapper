@@ -116,7 +116,11 @@ class KeyEventHandler(private val mInput: IInputInterface) {
         if (event.code == keymapConfig.graveMouseAimShortcutKey &&
             event.action == InputService.DOWN && keymapConfig.keyGraveMouseAim
         ) {
-            mInput.mouseEventHandler.triggerMouseAim()
+            if (!mInput.mouseEventHandler.triggerMouseAim() &&
+                mInput.keymapProfile.camera?.triggerKeyCode != event.code
+            ) {
+                mInput.mouseEventHandler.toggleCursorVisibility()
+            }
             return
         }
 
