@@ -56,6 +56,8 @@ class MouseEventHandler(private val mInput: IInputInterface) {
     private var scrollZoomHandler: MouseWheelZoom? = null
     private var mouseAimHandler: MouseAimHandler? = null
     private var mouseCameraHandler: MouseAimHandler? = null
+    @Volatile
+    private var cursorHidden = false
     private var rightClick: Key? = null
     internal var x1 = 100
     internal var y1 = 100
@@ -66,6 +68,9 @@ class MouseEventHandler(private val mInput: IInputInterface) {
     private var mouseWalkHandler: MouseWalkHandler? = null
 
     internal var canActivateAim: () -> Boolean = { true }
+
+    val isCursorHidden: Boolean
+        get() = cursorHidden
 
     fun triggerMouseAim(): Boolean {
         return triggerMouseAimOrCamera(mouseAimHandler)
@@ -90,13 +95,24 @@ class MouseEventHandler(private val mInput: IInputInterface) {
                 } catch (e: RemoteException) {
                     XtLogger.error(RemoteService.TAG, "Mouse-aim activation callback failed", e)
                 }
-                mInput.hideCursor()
+                setCursorHidden(true)
             } else {
                 instance.stop()
-                mInput.showCursor()
+                setCursorHidden(false)
             }
             return true
         }
+    }
+
+    fun toggleCursorVisibility() {
+        synchronized(this) {
+            setCursorHidden(!cursorHidden)
+        }
+    }
+
+    private fun setCursorHidden(hidden: Boolean) {
+        if (hidden) mInput.hideCursor() else mInput.showCursor()
+        cursorHidden = hidden
     }
 
     fun init() {
@@ -289,6 +305,7 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         mouseCameraHandler?.cancelPendingReset()
         mouseAimOrCameraHandler = null
         mouseAimActive = false
+        setCursorHidden(false)
         mouseWalkActive = false
         pointer_down = false
         pinchZoom = null

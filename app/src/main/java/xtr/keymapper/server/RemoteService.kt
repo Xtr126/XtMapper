@@ -317,7 +317,7 @@ class RemoteService @JvmOverloads constructor(
                         }
                         WaylandCaptureNative.SCROLL -> service.sendMouseEvent(InputEventCodes.REL_WHEEL, y.roundToInt())
                     }
-                    val wantsLock = service.mouseEventHandler.mouseAimActive
+                    val wantsLock = service.mouseEventHandler.isCursorHidden
                     if (!service.stopEvents && wantsLock != waylandWantsLock) {
                         waylandWantsLock = wantsLock
                         waylandCapture?.setVisible(true, waylandGeneration, wantsLock, waylandWidth, waylandHeight)
@@ -331,7 +331,7 @@ class RemoteService @JvmOverloads constructor(
         val capture = waylandCapture ?: return
         waylandGeneration++
         waylandState = 0
-        waylandWantsLock = visible && service?.mouseEventHandler?.mouseAimActive == true
+        waylandWantsLock = visible && service?.mouseEventHandler?.isCursorHidden == true
         try {
             capture.setVisible(visible, waylandGeneration, waylandWantsLock, waylandWidth, waylandHeight)
         } finally {
