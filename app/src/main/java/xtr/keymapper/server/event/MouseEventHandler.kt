@@ -67,6 +67,11 @@ class MouseEventHandler(private val mInput: IInputInterface) {
 
     internal var canActivateAim: () -> Boolean = { true }
 
+    internal var canToggleStandaloneCursor: () -> Boolean = { false }
+
+    internal var isStandaloneCursorHidden = false
+        private set
+
     fun triggerMouseAim(): Boolean {
         return triggerMouseAimOrCamera(mouseAimHandler)
     }
@@ -76,13 +81,20 @@ class MouseEventHandler(private val mInput: IInputInterface) {
     }
 
     private fun triggerMouseAimOrCamera(instance: MouseAimHandler?): Boolean {
-        if (instance == null || (!mouseAimActive && !canActivateAim())) return false
+        if (instance == null) return false
 
         synchronized(this) {
-            mouseAimOrCameraHandler = instance
-            mouseAimActive = !mouseAimActive
-
             if (mouseAimActive) {
+                if (mouseAimOrCameraHandler !== instance) return false
+                mouseAimActive = false
+                mouseAimOrCameraHandler = null
+                instance.stop()
+                mInput.showCursor()
+            } else {
+                if (!canActivateAim()) return false
+                isStandaloneCursorHidden = false
+                mouseAimOrCameraHandler = instance
+                mouseAimActive = true
                 stopMouseWalk()
                 instance.resetPointer()
                 try {
@@ -91,11 +103,18 @@ class MouseEventHandler(private val mInput: IInputInterface) {
                     XtLogger.error(RemoteService.TAG, "Mouse-aim activation callback failed", e)
                 }
                 mInput.hideCursor()
-            } else {
-                instance.stop()
-                mInput.showCursor()
             }
             return true
+        }
+    }
+
+    internal fun triggerAdditionalMouseAimShortcut() {
+        synchronized(this) {
+            if (mouseAimHandler != null) {
+                triggerMouseAim()
+            } else if (!mouseAimActive && canToggleStandaloneCursor()) {
+                isStandaloneCursorHidden = !isStandaloneCursorHidden
+            }
         }
     }
 
@@ -196,8 +215,9 @@ class MouseEventHandler(private val mInput: IInputInterface) {
     }
 
     fun handleEvent(code: Int, value: Int) {
-        if (mouseAimOrCameraHandler != null && mouseAimActive) {
-            mouseAimOrCameraHandler!!.handleEvent(code, value) { c, v -> handleMouseEvent(c, v) }
+        val activeHandler = mouseAimOrCameraHandler
+        if (activeHandler != null && mouseAimActive) {
+            activeHandler.handleEvent(code, value) { c, v -> handleMouseEvent(c, v) }
         } else {
             handleMouseEvent(code, value)
         }
@@ -289,6 +309,7 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         mouseCameraHandler?.cancelPendingReset()
         mouseAimOrCameraHandler = null
         mouseAimActive = false
+        isStandaloneCursorHidden = false
         mouseWalkActive = false
         pointer_down = false
         pinchZoom = null

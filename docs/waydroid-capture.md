@@ -357,6 +357,17 @@ The native backend now converts vertical scroll to the evdev convention and
 hides the cursor while aim owns a pointer lock when cursor-shape is available.
 Verify both behaviors with physical mouse input on the host compositor.
 
+For a profile with the additional Mouse Aim shortcut enabled (Grave by
+default), press and release it twice with no Mouse Aim rule. The first press
+hides the cursor and absolute motion and clicks still work. The second press
+restores it. Repeat with the cursor hidden before leaving the capture surface,
+pausing, switching profiles, or stopping capture. Check that the next capture
+starts with the cursor visible. Standalone hiding requires the cursor-shape
+protocol. With a Mouse Aim rule, Grave toggles aim when relative pointer and
+pointer constraints are available, and the cursor hides once the compositor
+confirms the lock. Verify that Grave leaves an active camera binding alone
+unless Grave itself is the camera trigger.
+
 For device qualification, verify controlled transparency and
 placement, physical mouse mapping, hardware AZERTY rebinding, and cleanup
 when capture hides or the compositor disconnects. Verify authenticated automatic Default startup
