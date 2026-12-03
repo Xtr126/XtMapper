@@ -112,17 +112,18 @@ class KeyEventHandler(private val mInput: IInputInterface) {
 
         detectCtrlAltKeys(event)
         if (event.action == InputService.DOWN) if (handleKeyboardShortcuts(event.code)) return
-        handleMouseAimAndCamera(event.code, event.action)
-        if (event.code == keymapConfig.graveMouseAimShortcutKey &&
-            event.action == InputService.DOWN && keymapConfig.keyGraveMouseAim
-        ) {
-            if (!mInput.mouseEventHandler.triggerMouseAim() &&
-                mInput.keymapProfile.camera?.triggerKeyCode != event.code
+        val profile = mInput.keymapProfile
+        if (event.code == keymapConfig.graveMouseAimShortcutKey && keymapConfig.keyGraveMouseAim) {
+            if ((event.code == keymapConfig.mouseAimShortcutKey && profile.mouseAimConfig != null) ||
+                event.code == profile.camera?.triggerKeyCode
             ) {
-                mInput.mouseEventHandler.toggleCursorVisibility()
+                handleMouseAimAndCamera(event.code, event.action)
+            } else if (event.action == InputService.DOWN) {
+                mInput.mouseEventHandler.triggerAdditionalMouseAimShortcut()
             }
             return
         }
+        handleMouseAimAndCamera(event.code, event.action)
 
         dpadHandlers?.forEach { dpadHandler ->
             dpadHandler?.handleEvent(event.code, event.action)
@@ -263,7 +264,7 @@ class KeyEventHandler(private val mInput: IInputInterface) {
 
     private fun handleMouseAimAndCamera(keycode: String, action: Int) {
         val keymapConfig = mInput.keymapConfig
-        if (keycode == keymapConfig.mouseAimShortcutKey) {
+        if (keycode == keymapConfig.mouseAimShortcutKey && mInput.keymapProfile.mouseAimConfig != null) {
             // if not toggle then hold down key to aim
             if (keymapConfig.mouseAimToggle && action == InputService.UP) return
             mInput.mouseEventHandler.triggerMouseAim()

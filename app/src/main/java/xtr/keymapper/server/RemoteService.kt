@@ -81,6 +81,7 @@ class RemoteService @JvmOverloads constructor(
     private var waylandGeneration = 0L
     private var waylandState = 0
     private var waylandWantsLock = false
+    private var waylandWantsHiddenCursor = false
     private var waylandWidth = 0
     private var waylandHeight = 0
     private val mouseDeviceCoalescer = MouseDeviceCoalescer(
@@ -282,9 +283,8 @@ class RemoteService @JvmOverloads constructor(
                             lost and WaylandCaptureNative.POINTER_LOCKED != 0
                         if (lost and WAYLAND_INPUT_FOCUS != 0 || lostRequestedLock) {
                             service?.releaseWaylandEvents()
-                            if (waylandWantsLock && state and WaylandCaptureNative.MAPPED != 0) {
-                                waylandWantsLock = false
-                                waylandCapture?.setVisible(true, generation, false, waylandWidth, waylandHeight)
+                            if (service != null && state and WaylandCaptureNative.MAPPED != 0) {
+                                syncWaylandPointerMode(service)
                             }
                         }
                     }
@@ -317,23 +317,32 @@ class RemoteService @JvmOverloads constructor(
                         }
                         WaylandCaptureNative.SCROLL -> service.sendMouseEvent(InputEventCodes.REL_WHEEL, y.roundToInt())
                     }
-                    val wantsLock = service.mouseEventHandler.isCursorHidden
-                    if (!service.stopEvents && wantsLock != waylandWantsLock) {
-                        waylandWantsLock = wantsLock
-                        waylandCapture?.setVisible(true, waylandGeneration, wantsLock, waylandWidth, waylandHeight)
-                    }
+                    if (!service.stopEvents) syncWaylandPointerMode(service)
                 }
             }
         })
+    }
+
+    private fun syncWaylandPointerMode(service: InputService) {
+        val mouse = service.mouseEventHandler
+        val wantsLock = mouse.mouseAimActive
+        val wantsHiddenCursor = mouse.isStandaloneCursorHidden
+        if (wantsLock == waylandWantsLock && wantsHiddenCursor == waylandWantsHiddenCursor) return
+        waylandWantsLock = wantsLock
+        waylandWantsHiddenCursor = wantsHiddenCursor
+        waylandCapture?.setVisible(
+            true, waylandGeneration, wantsLock, wantsHiddenCursor, waylandWidth, waylandHeight,
+        )
     }
 
     private fun setWaylandVisible(visible: Boolean, service: InputService?) {
         val capture = waylandCapture ?: return
         waylandGeneration++
         waylandState = 0
-        waylandWantsLock = visible && service?.mouseEventHandler?.isCursorHidden == true
+        waylandWantsLock = visible && service?.mouseEventHandler?.mouseAimActive == true
+        waylandWantsHiddenCursor = false
         try {
-            capture.setVisible(visible, waylandGeneration, waylandWantsLock, waylandWidth, waylandHeight)
+            capture.setVisible(visible, waylandGeneration, waylandWantsLock, false, waylandWidth, waylandHeight)
         } finally {
             if (!visible) service?.releaseWaylandEvents()
         }
@@ -695,6 +704,9 @@ class RemoteService @JvmOverloads constructor(
                     if (!available) Log.w(TAG, "Wayland aim requires relative pointer and pointer constraints")
                     available
                 }
+                newService.mouseEventHandler.canToggleStandaloneCursor = {
+                    waylandState and WaylandCaptureNative.CURSOR_SHAPE_AVAILABLE != 0
+                }
                 waylandWidth = screenWidth
                 waylandHeight = screenHeight
                 newService.onWaylandPauseChanged = {
@@ -944,7 +956,11 @@ class RemoteService @JvmOverloads constructor(
     override fun reloadKeymap() {
         enforceCaller()
         if (nativeWaylandFd != null) {
-            mHandler.post { mInputService.get()?.reloadKeymap() }
+            mHandler.post {
+                val service = mInputService.get() ?: return@post
+                service.reloadKeymap()
+                if (!service.stopEvents) syncWaylandPointerMode(service)
+            }
         } else {
             mInputService.get()?.reloadKeymap()
         }
