@@ -13,6 +13,7 @@ public final class WaylandCaptureNative implements AutoCloseable {
     public static final int POINTER_LOCKED = 1 << 4;
     public static final int RELATIVE_POINTER_AVAILABLE = 1 << 5;
     public static final int DISCONNECTED = 1 << 6;
+    public static final int CURSOR_SHAPE_AVAILABLE = 1 << 7;
 
     public static final int KEY = 1;
     public static final int BUTTON = 2;
@@ -46,8 +47,8 @@ public final class WaylandCaptureNative implements AutoCloseable {
     }
 
     public synchronized void setVisible(
-            boolean visible, long generation, boolean lockPointer, int width, int height) {
-        if (session != 0) request(session, visible, generation, lockPointer, width, height);
+            boolean visible, long generation, boolean lockPointer, boolean hideCursor, int width, int height) {
+        if (session != 0) request(session, visible, generation, lockPointer, hideCursor, width, height);
     }
 
     @Override
@@ -59,6 +60,6 @@ public final class WaylandCaptureNative implements AutoCloseable {
 
     private static native long start(int fd, Callback callback);
     private static native void request(long session, boolean visible, long generation,
-            boolean lockPointer, int width, int height);
+            boolean lockPointer, boolean hideCursor, int width, int height);
     private static native void stop(long session);
 }

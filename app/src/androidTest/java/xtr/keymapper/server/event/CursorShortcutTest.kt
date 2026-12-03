@@ -1,54 +1,162 @@
 package xtr.keymapper.server.event
 
-import android.content.Context
+import android.view.Display
+import android.view.InputEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import xtr.keymapper.IRemoteServiceCallback
+import xtr.keymapper.InputEventCodes.KEY_C
+import xtr.keymapper.InputEventCodes.KEY_GRAVE
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfile
-import xtr.keymapper.server.IInputInterface
+import xtr.keymapper.keymap.element.Camera
+import xtr.keymapper.keymap.element.MouseAimConfig
+import xtr.keymapper.server.Input
+import xtr.keymapper.server.InputService
+import xtr.keymapper.server.RealTouchpadNativeOps
+import xtr.keymapper.server.TouchpadSessionRegistry
+import xtr.keymapper.server.WaydroidInputReleaseTest.InputRecorder
 
 @RunWith(AndroidJUnit4::class)
 class CursorShortcutTest {
     @Test
-    fun graveKeyTogglesCursorWhenProfileHasNoMouseAimRule() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val input = RecordingInput(context)
-        val handler = KeyEventHandler(input)
+    fun graveTogglesVisibilityWithoutActivatingAimAndResetsOnInputRelease() {
+        withService { service ->
+            val mouse = service.mouseEventHandler
+            mouse.canToggleStandaloneCursor = { true }
+            mouse.canActivateAim = { false }
 
-        handler.handleEvent("EV_KEY KEY_GRAVE DOWN")
-        handler.handleEvent("EV_KEY KEY_GRAVE DOWN")
+            service.press(KEY_GRAVE)
+            assertTrue(mouse.isStandaloneCursorHidden)
+            assertFalse(mouse.mouseAimActive)
+            service.press(KEY_GRAVE)
+            assertFalse(mouse.isStandaloneCursorHidden)
 
-        assertEquals(listOf("hide", "show"), input.cursorChanges)
+            service.onWaylandKey(KEY_GRAVE, true)
+            assertTrue(mouse.isStandaloneCursorHidden)
+            service.releaseWaylandEvents()
+            assertFalse(mouse.isStandaloneCursorHidden)
+            service.onWaylandKey(KEY_GRAVE, false)
+            assertFalse(mouse.isStandaloneCursorHidden)
+        }
     }
 
-    private class RecordingInput(context: Context) : IInputInterface {
-        override val keymapConfig = KeymapConfig(context).apply {
-            keyGraveMouseAim = true
+    @Test
+    fun graveRequiresCursorShapeSupportForStandaloneHide() {
+        withService { service ->
+            service.press(KEY_GRAVE)
+            assertFalse(service.mouseEventHandler.isStandaloneCursorHidden)
+            assertFalse(service.mouseEventHandler.mouseAimActive)
         }
-        override val keymapProfile = KeymapProfile()
-        override val callback: IRemoteServiceCallback
-            get() = throw UnsupportedOperationException("Callback is not used by this test")
-        override val keyEventHandler: KeyEventHandler
-            get() = throw UnsupportedOperationException("Key event handler is supplied directly")
-        override val mouseEventHandler = MouseEventHandler(this)
-        override val isKeyboardBlocked = false
+    }
 
-        val cursorChanges = mutableListOf<String>()
+    @Test
+    fun configuredAimWithNoRelativeSupportDoesNotFallBackToHiding() {
+        withService(KeymapProfile().apply { mouseAimConfig = MouseAimConfig() }) { service ->
+            val mouse = service.mouseEventHandler
+            mouse.canToggleStandaloneCursor = { true }
+            mouse.canActivateAim = { false }
+            service.press(KEY_GRAVE)
+            assertFalse(mouse.isStandaloneCursorHidden)
+            assertFalse(mouse.mouseAimActive)
+        }
+    }
 
-        override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) = Unit
-        override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) = Unit
-        override fun injectRightClickEvent(x: Float, y: Float, pointerId: Int, pressed: Boolean) = Unit
-        override fun injectMiddleClickEvent(x: Float, y: Float, pointerId: Int, pressed: Boolean) = Unit
-        override fun injectScroll(x: Float, y: Float, value: Float) = Unit
-        override fun pauseResumeKeymap() = Unit
-        override fun moveCursorX(x: Int) = Unit
-        override fun moveCursorY(y: Int) = Unit
-        override fun hideCursor() { cursorChanges.add("hide") }
-        override fun showCursor() { cursorChanges.add("show") }
-        override fun toggleKeyboardBlock() = Unit
+    @Test
+    fun graveTogglesConfiguredAimOncePerPressWhenAlsoThePrimaryBinding() {
+        withService(KeymapProfile().apply { mouseAimConfig = MouseAimConfig() }) { service ->
+            service.keymapConfig.mouseAimShortcutKey = "KEY_GRAVE"
+            service.keymapConfig.mouseAimToggle = true
+            service.press(KEY_GRAVE)
+            assertTrue(service.mouseEventHandler.mouseAimActive)
+            assertFalse(service.mouseEventHandler.isStandaloneCursorHidden)
+            service.press(KEY_GRAVE)
+            assertFalse(service.mouseEventHandler.mouseAimActive)
+        }
+    }
+
+    @Test
+    fun graveLeavesActiveCameraAloneWithOrWithoutAnAimRule() {
+        for (aim in listOf(null, MouseAimConfig())) {
+            val profile = KeymapProfile().apply {
+                camera = Camera().apply { triggerKeyCode = "KEY_C" }
+                mouseAimConfig = aim
+            }
+            withService(profile) { service ->
+                val mouse = service.mouseEventHandler
+                mouse.canToggleStandaloneCursor = { true }
+                service.press(KEY_C)
+                assertTrue(mouse.mouseAimActive)
+                service.press(KEY_GRAVE)
+                assertTrue(mouse.mouseAimActive)
+                assertFalse(mouse.isStandaloneCursorHidden)
+                service.press(KEY_C)
+                assertFalse(mouse.mouseAimActive)
+            }
+        }
+    }
+
+    @Test
+    fun graveStillWorksAsAHoldCameraBinding() {
+        val profile = KeymapProfile().apply {
+            camera = Camera().apply {
+                triggerKeyCode = "KEY_GRAVE"
+                toggle = false
+            }
+        }
+        withService(profile) { service ->
+            service.mouseEventHandler.canToggleStandaloneCursor = { true }
+            service.onWaylandKey(KEY_GRAVE, true)
+            assertTrue(service.mouseEventHandler.mouseAimActive)
+            service.onWaylandKey(KEY_GRAVE, false)
+            assertFalse(service.mouseEventHandler.mouseAimActive)
+            assertFalse(service.mouseEventHandler.isStandaloneCursorHidden)
+        }
+    }
+
+    private fun InputService.press(code: Int) {
+        onWaylandKey(code, true)
+        onWaylandKey(code, false)
+    }
+
+    private fun withService(profile: KeymapProfile = KeymapProfile(), test: (InputService) -> Unit) {
+        var result = Result.success(Unit)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            result = runCatching { runWithService(profile, test) }
+        }
+        result.getOrThrow()
+    }
+
+    private fun runWithService(profile: KeymapProfile, test: (InputService) -> Unit) {
+        val previousManager = Input.inputManager
+        val previousMethod = Input.injectInputEventMethod
+        try {
+            Input.inputManager = InputRecorder()
+            Input.injectInputEventMethod = InputRecorder::class.java.getMethod(
+                "inject", InputEvent::class.java, Int::class.javaPrimitiveType,
+            )
+            val config = KeymapConfig(null).apply {
+                usePhysicalWaylandShortcuts = true
+                keyGraveMouseAim = true
+                graveMouseAimShortcutKey = "KEY_GRAVE"
+            }
+            val service = InputService(
+                profile, config, IRemoteServiceCallback.Default(), 800, 600,
+                null, true, Display.DEFAULT_DISPLAY, TouchpadSessionRegistry(RealTouchpadNativeOps),
+            )
+            try {
+                test(service)
+            } finally {
+                service.releaseWaylandEvents()
+                service.stop()
+            }
+        } finally {
+            Input.inputManager = previousManager
+            Input.injectInputEventMethod = previousMethod
+        }
     }
 }

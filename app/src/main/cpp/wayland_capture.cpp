@@ -33,7 +33,7 @@ using namespace std::chrono_literals;
 
 enum State {
     Connected = 1, Mapped = 2, KeyboardFocus = 4, PointerFocus = 8,
-    PointerLocked = 16, RelativeAvailable = 32, Disconnected = 64,
+    PointerLocked = 16, RelativeAvailable = 32, Disconnected = 64, CursorShapeAvailable = 128,
 };
 enum Input { Key = 1, Button, Absolute, Relative, Scroll };
 
@@ -64,6 +64,7 @@ bool isConnectedUnixStream(int fd) {
 struct Command {
     bool visible = false;
     bool lockPointer = false;
+    bool hideCursor = false;
     jlong generation = 0;
     jint width = 0;
     jint height = 0;
@@ -92,6 +93,7 @@ struct Overlay {
     bool pointerFocus = false;
     bool keyboardFocus = false;
     bool locked = false;
+    bool cursorHidden = false;
     uint32_t pointerEnterSerial = 0;
     double pointerX = 0;
     double pointerY = 0;
@@ -166,6 +168,7 @@ struct Session {
         if (disconnected) return Disconnected;
         int result = connected ? Connected : 0;
         if (connected && relativePointer && constraints) result |= RelativeAvailable;
+        if (connected && cursorDevice) result |= CursorShapeAvailable;
         if (overlay.mapped) result |= Mapped;
         if (overlay.pointerFocus) result |= PointerFocus;
         if (overlay.keyboardFocus) result |= KeyboardFocus;
@@ -440,9 +443,11 @@ struct Session {
         return true;
     }
 
-    void updateAimCursor() {
+    void updateCursor(bool hidden, bool entering = false) {
         if (!cursorDevice || !overlay.pointerFocus) return;
-        if (overlay.locked || active.lockPointer) {
+        if (!entering && hidden == overlay.cursorHidden) return;
+        overlay.cursorHidden = hidden;
+        if (hidden) {
             wl_pointer_set_cursor(pointer, overlay.pointerEnterSerial, nullptr, 0, 0);
         } else {
             wp_cursor_shape_device_v1_set_shape(cursorDevice, overlay.pointerEnterSerial,
@@ -451,10 +456,7 @@ struct Session {
     }
 
     void hide() {
-        if (overlay.locked) {
-            overlay.locked = false;
-            updateAimCursor();
-        }
+        updateCursor(false);
         if (overlay.lock) zwp_locked_pointer_v1_destroy(overlay.lock);
         if (overlay.toplevel) xdg_toplevel_destroy(overlay.toplevel);
         if (overlay.xdgSurface) xdg_surface_destroy(overlay.xdgSurface);
@@ -474,13 +476,13 @@ struct Session {
                 [](void* data, zwp_locked_pointer_v1*) {
                     auto& self = *static_cast<Session*>(data);
                     self.overlay.locked = self.overlay.pointerFocus;
-                    self.updateAimCursor();
+                    self.updateCursor(self.capturing() && (self.overlay.locked || self.active.hideCursor));
                     self.notifyState();
                 },
                 [](void* data, zwp_locked_pointer_v1*) {
                     auto& self = *static_cast<Session*>(data);
                     self.overlay.locked = false;
-                    self.updateAimCursor();
+                    self.updateCursor(self.capturing() && (self.overlay.locked || self.active.hideCursor));
                     self.resetDeltas();
                     self.notifyState();
                 },
@@ -492,7 +494,6 @@ struct Session {
             zwp_locked_pointer_v1_destroy(overlay.lock);
             overlay.lock = nullptr;
             overlay.locked = false;
-            updateAimCursor();
             resetDeltas();
         }
     }
@@ -529,13 +530,15 @@ struct Session {
             pendingCommand = false;
         }
         if (requested.generation == active.generation && requested.visible == active.visible &&
-                requested.lockPointer == active.lockPointer && requested.width == active.width &&
+                requested.lockPointer == active.lockPointer && requested.hideCursor == active.hideCursor &&
+                requested.width == active.width &&
                 requested.height == active.height) return true;
         if (requested.generation == active.generation && requested.visible && active.visible &&
                 requested.width == active.width && requested.height == active.height && overlay.surface) {
             active = requested;
-            updateAimCursor();
+            if (!capturing()) active.hideCursor = false;
             syncPointerLock();
+            updateCursor(capturing() && (overlay.locked || active.hideCursor));
             notifyState();
             notifyAbsolute();
             return true;
@@ -657,7 +660,7 @@ const wl_pointer_listener Session::pointerListener{
         if (!surface || surface != self.overlay.surface) return;
         self.overlay.pointerFocus = true;
         self.overlay.pointerEnterSerial = serial;
-        self.updateAimCursor();
+        self.updateCursor(self.capturing() && self.active.hideCursor, true);
         self.overlay.pointerX = wl_fixed_to_double(x);
         self.overlay.pointerY = wl_fixed_to_double(y);
         self.syncPointerLock();
@@ -668,6 +671,7 @@ const wl_pointer_listener Session::pointerListener{
         auto& self = *static_cast<Session*>(data);
         if (!surface || surface != self.overlay.surface) return;
         self.overlay.pointerFocus = self.overlay.locked = false;
+        self.overlay.cursorHidden = self.active.hideCursor = false;
         self.resetDeltas();
         self.syncPointerLock();
         self.notifyState();
@@ -718,8 +722,10 @@ const wl_keyboard_listener Session::keyboardListener{
         auto& self = *static_cast<Session*>(data);
         if (!surface || surface != self.overlay.surface) return;
         self.overlay.keyboardFocus = false;
+        self.active.hideCursor = false;
         self.resetDeltas();
         self.syncPointerLock();
+        self.updateCursor(false);
         self.notifyState();
     },
     [](void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
@@ -757,11 +763,11 @@ Java_xtr_keymapper_wayland_WaylandCaptureNative_start(JNIEnv* env, jclass, jint 
 
 extern "C" JNIEXPORT void JNICALL
 Java_xtr_keymapper_wayland_WaylandCaptureNative_request(JNIEnv*, jclass, jlong handle, jboolean visible,
-        jlong generation, jboolean lockPointer, jint width, jint height) {
+        jlong generation, jboolean lockPointer, jboolean hideCursor, jint width, jint height) {
     auto& session = *reinterpret_cast<Session*>(handle);
     {
         std::lock_guard<std::mutex> lock(session.mutex);
-        session.desired = {visible == JNI_TRUE, lockPointer == JNI_TRUE, generation, width, height};
+        session.desired = {visible == JNI_TRUE, lockPointer == JNI_TRUE, hideCursor == JNI_TRUE, generation, width, height};
         session.pendingCommand = true;
     }
     session.wakeDispatch();
