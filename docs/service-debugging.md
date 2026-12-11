@@ -119,11 +119,14 @@ callback stopped the client service, which cleared its remote Binder, then
 called stop again through that cleared reference. The server received the
 resulting `NullPointerException` over Binder.
 
-The fallback now uses the existing callback delivered with `startServer()`
-after shell Binder authentication. When the server cursor is unavailable,
-the input session uses combined pointer mode and the client attaches the
-cursor overlay on its main handler. The saved pointer mode is preserved.
-Look for `Server cursor unavailable` in the server log and
+The fallback uses the existing callback delivered with `startServer()`
+after Binder authentication. On Android 15+ (when running outside the app
+UID) and whenever `openSession` rejects the server cursor overlay on
+Android 14 QPR3+, the server skips or disables the server cursor window and
+delegates cursor rendering to the client while preserving the configured
+pointer mode (`POINTER_OVERLAY` remains overlay-only without opening
+`uinput`, while `POINTER_COMBINED` retains `uinput` alongside the client
+overlay). Look for `Server cursor unavailable` in the server log and
 `Attached client cursor overlay` in the app log.
 
 On a device that rejects the server cursor overlay, grant the debug app
