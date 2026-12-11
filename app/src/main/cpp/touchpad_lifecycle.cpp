@@ -16,12 +16,12 @@ constexpr int kEagainPollMs = 2;
 constexpr auto kStopWait = std::chrono::milliseconds(5000);
 
 // Writes a single input_event to a non-blocking virtual uinput fd.
-// Returns true if the full event was written or cleanly dropped at byte 0
-// after bounded EAGAIN retries (leaving the stream uncorrupted).
-// Returns false on fatal write errors (EPIPE, EBADF, ENODEV, EIO, 0-byte
-// write, or unrecoverable mid-packet short write), signalling that the
-// virtual device is dead and must stop receiving further writes.
+// Returns true only when the full event was written.
+// Returns false on stop request, EAGAIN/EWOULDBLOCK retry exhaustion, or fatal
+// write errors (EPIPE, EBADF, ENODEV, EIO, 0-byte write, etc.), signalling that
+// the virtual device is dead (or stopping) and must stop receiving further writes.
 bool writeVirtualEvent(const std::function<ssize_t(int, const void*, size_t)>& writeFn,
+                       const std::function<bool()>& shouldStopFn,
                        int fd, const input_event& ev) {
 	if (fd < 0 || !writeFn) return false;
 	const auto* ptr = reinterpret_cast<const uint8_t*>(&ev);
@@ -29,6 +29,7 @@ bool writeVirtualEvent(const std::function<ssize_t(int, const void*, size_t)>& w
 	int eagainRetries = 0;
 
 	while (remaining > 0) {
+		if (shouldStopFn && shouldStopFn()) return false;
 		ssize_t w = writeFn(fd, ptr, remaining);
 		if (w > 0) {
 			const size_t written = static_cast<size_t>(w);
@@ -43,13 +44,13 @@ bool writeVirtualEvent(const std::function<ssize_t(int, const void*, size_t)>& w
 		}
 		const int err = errno;
 		if (err == EINTR) {
+			if (shouldStopFn && shouldStopFn()) return false;
 			continue;
 		}
 		if (err == EAGAIN || err == EWOULDBLOCK) {
+			if (shouldStopFn && shouldStopFn()) return false;
 			if (++eagainRetries > kMaxEagainRetries) {
-				// Start-of-event: safe to drop without corrupting input_event framing.
-				// Mid-packet: cannot drop without leaving a partial struct on the fd.
-				return remaining == sizeof(ev);
+				return false;
 			}
 			pollfd pfd {fd, POLLOUT, 0};
 			int pr = ::poll(&pfd, 1, kEagainPollMs);
@@ -171,19 +172,30 @@ void TouchpadLifecycle::workerLoop() {
 					} catch (...) {
 						outs.clear();
 					}
+					const auto stopCheck = [this]() { return shouldStop(); };
 					if (finishedDrop) {
 						dev->inSynDrop = false;
 						if (ops_.resyncAfterDrop) {
+							std::vector<input_event> resyncEvents;
 							try {
-								ops_.resyncAfterDrop(static_cast<int>(index), dev->evdev);
+								resyncEvents = ops_.resyncAfterDrop(static_cast<int>(index), dev->evdev);
 							} catch (...) {
+								resyncEvents.clear();
+							}
+							for (const auto& rev : resyncEvents) {
+								if (!writeVirtualEvent(ops_.writeVirtual, stopCheck, dev->virt, rev)) {
+									dev->dead = true;
+									break;
+								}
 							}
 						}
 					}
-					for (const auto& out : outs) {
-						if (!writeVirtualEvent(ops_.writeVirtual, dev->virt, out)) {
-							dev->dead = true;
-							break;
+					if (!dev->dead) {
+						for (const auto& out : outs) {
+							if (!writeVirtualEvent(ops_.writeVirtual, stopCheck, dev->virt, out)) {
+								dev->dead = true;
+								break;
+							}
 						}
 					}
 					if (dev->dead) break;

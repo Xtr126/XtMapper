@@ -30,7 +30,7 @@ Java_xtr_keymapper_server_InputService_startTouchpadRelative(JNIEnv *env, jobjec
 			return transformer->transform(index, in);
 		};
 		ops.resyncAfterDrop = [transformer](int index, int evdevFd) {
-			transformer->resyncFromDevice(index, evdevFd);
+			return transformer->resyncFromDevice(index, evdevFd);
 		};
 		return touchpad::startTouchpad(env, thiz, lifecycle(), std::move(ops));
 	} catch (...) {

@@ -352,9 +352,10 @@ void testSynDroppedResyncWhileFingerDown() {
 	CHECK(t.transform(0, synDropped()).empty());
 	CHECK(t.transform(0, synReport()).empty());
 
-	// Query device state: BTN_TOUCH is still down, finger is now at (350, 420).
+	// Query device state: BTN_TOUCH is still down; EVIOCGABS must NOT be called.
 	RelativeTransformer::StateQueryOps qops;
 	int keyCalls = 0;
+	int absCalls = 0;
 	qops.ioctl = [&](int fd, unsigned long req, void* arg) -> int {
 		CHECK_EQ(fd, 55);
 		if (req == EVIOCGKEY((KEY_MAX / 8) + 1)) {
@@ -367,20 +368,22 @@ void testSynDroppedResyncWhileFingerDown() {
 			bits[BTN_TOUCH / 8] |= static_cast<uint8_t>(1u << (BTN_TOUCH % 8));
 			return 0;
 		}
-		if (req == EVIOCGABS(ABS_X)) {
-			static_cast<input_absinfo*>(arg)->value = 350;
-			return 0;
-		}
-		if (req == EVIOCGABS(ABS_Y)) {
-			static_cast<input_absinfo*>(arg)->value = 420;
-			return 0;
+		if (req == EVIOCGABS(ABS_X) || req == EVIOCGABS(ABS_Y)) {
+			absCalls++;
 		}
 		return -1;
 	};
-	t.resyncFromDevice(0, 55, qops);
+	auto resyncEvents = t.resyncFromDevice(0, 55, qops);
+	CHECK(resyncEvents.empty());
 	CHECK_EQ(keyCalls, 2);
+	CHECK_EQ(absCalls, 0);
 
-	// Immediate motion without a fresh BTN_TOUCH must emit relative deltas from (350, 420).
+	// First post-recovery ABS_X/ABS_Y seeds the baseline without emitting deltas.
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 350)).empty());
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_Y, 420)).empty());
+	CHECK(t.transform(0, synReport()).empty());
+
+	// Next ABS_X/ABS_Y emits accurate relative deltas from (350, 420).
 	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 362)).empty());
 	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_Y, 415)).empty());
 	auto pkt = t.transform(0, synReport());
@@ -412,7 +415,7 @@ void testSynDroppedResyncWhenFingerLiftedOrQueryFails() {
 		}
 		return -1;
 	};
-	t.resyncFromDevice(0, 55, qopsUp);
+	CHECK(t.resyncFromDevice(0, 55, qopsUp).empty());
 	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 120)).empty());
 	CHECK(t.transform(0, synReport()).empty());
 
@@ -425,9 +428,82 @@ void testSynDroppedResyncWhenFingerLiftedOrQueryFails() {
 		errno = ENODEV;
 		return -1;
 	};
-	t.resyncFromDevice(0, 55, qopsFail);
+	CHECK(t.resyncFromDevice(0, 55, qopsFail).empty());
 	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 140)).empty());
 	CHECK(t.transform(0, synReport()).empty());
+}
+
+void testSynDroppedResyncReconcilesVirtualMouseButtons() {
+	auto makeKeyQueryOps = [](std::vector<uint16_t> pressedCodes) {
+		RelativeTransformer::StateQueryOps qops;
+		qops.ioctl = [pressedCodes](int, unsigned long req, void* arg) -> int {
+			if (req == EVIOCGKEY((KEY_MAX / 8) + 1)) {
+				auto* bits = static_cast<uint8_t*>(arg);
+				std::memset(bits, 0, (KEY_MAX / 8) + 1);
+				for (uint16_t code : pressedCodes) {
+					bits[code / 8] |= static_cast<uint8_t>(1u << (code % 8));
+				}
+				return 0;
+			}
+			return -1;
+		};
+		return qops;
+	};
+
+	// 1. BTN_MOUSE pressed and emitted before SYN_DROPPED, released during drop
+	//    -> emits BTN_MOUSE=0 + SYN_REPORT.
+	{
+		RelativeTransformer t;
+		CHECK(t.transform(0, makeEvent(EV_KEY, BTN_MOUSE, 1)).empty());
+		auto emitted = t.transform(0, synReport());
+		CHECK_EQ(emitted.size(), size_t{2});
+
+		CHECK(t.transform(0, synDropped()).empty());
+		CHECK(t.transform(0, synReport()).empty());
+
+		auto resync = t.resyncFromDevice(0, 55, makeKeyQueryOps({}));
+		CHECK_EQ(resync.size(), size_t{2});
+		if (resync.size() == 2) {
+			CHECK_EQ(resync[0].type, EV_KEY);
+			CHECK_EQ(resync[0].code, BTN_MOUSE);
+			CHECK_EQ(resync[0].value, 0);
+			CHECK_EQ(resync[1].type, EV_SYN);
+			CHECK_EQ(resync[1].code, SYN_REPORT);
+		}
+		// Delivered state updated: a subsequent resync emits nothing.
+		CHECK(t.resyncFromDevice(0, 55, makeKeyQueryOps({})).empty());
+	}
+
+	// 2. BTN_RIGHT pressed during drop -> emits BTN_RIGHT=1 + SYN_REPORT.
+	{
+		RelativeTransformer t;
+		CHECK(t.transform(0, synDropped()).empty());
+		CHECK(t.transform(0, synReport()).empty());
+
+		auto resync = t.resyncFromDevice(0, 55, makeKeyQueryOps({BTN_RIGHT}));
+		CHECK_EQ(resync.size(), size_t{2});
+		if (resync.size() == 2) {
+			CHECK_EQ(resync[0].type, EV_KEY);
+			CHECK_EQ(resync[0].code, BTN_RIGHT);
+			CHECK_EQ(resync[0].value, 1);
+			CHECK_EQ(resync[1].type, EV_SYN);
+			CHECK_EQ(resync[1].code, SYN_REPORT);
+		}
+		// Delivered state updated: a subsequent resync emits nothing.
+		CHECK(t.resyncFromDevice(0, 55, makeKeyQueryOps({BTN_RIGHT})).empty());
+	}
+
+	// 3. BTN_MIDDLE pressed in a packet discarded by SYN_DROPPED (never reached
+	//    virtual device) and released during drop -> does NOT emit a spurious release.
+	{
+		RelativeTransformer t;
+		CHECK(t.transform(0, makeEvent(EV_KEY, BTN_MIDDLE, 1)).empty());
+		CHECK(t.transform(0, synDropped()).empty());
+		CHECK(t.transform(0, synReport()).empty());
+
+		auto resync = t.resyncFromDevice(0, 55, makeKeyQueryOps({}));
+		CHECK(resync.empty());
+	}
 }
 
 } // namespace
@@ -439,6 +515,7 @@ int main() {
 	testSynDroppedAndRecovery();
 	testSynDroppedResyncWhileFingerDown();
 	testSynDroppedResyncWhenFingerLiftedOrQueryFails();
+	testSynDroppedResyncReconcilesVirtualMouseButtons();
 	testSetupUinputSuccess();
 	testSetupUinputOpenFailure();
 	testSetupUinputFailsAtEveryIoctlStep();

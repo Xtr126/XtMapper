@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -128,16 +129,50 @@ struct Fixture {
 	}
 };
 
+struct ScopedFd {
+	int fd = -1;
+	explicit ScopedFd(int f = -1) : fd(f) {}
+	~ScopedFd() { reset(); }
+	ScopedFd(const ScopedFd&) = delete;
+	ScopedFd& operator=(const ScopedFd&) = delete;
+	ScopedFd(ScopedFd&& other) noexcept : fd(other.fd) { other.fd = -1; }
+	ScopedFd& operator=(ScopedFd&& other) noexcept {
+		if (this != &other) {
+			reset();
+			fd = other.fd;
+			other.fd = -1;
+		}
+		return *this;
+	}
+	void reset(int newFd = -1) {
+		if (fd >= 0) ::close(fd);
+		fd = newFd;
+	}
+	int get() const { return fd; }
+};
+
+bool readBackEvent(int fd, input_event& out) {
+	auto* buf = reinterpret_cast<uint8_t*>(&out);
+	size_t received = 0;
+	for (int i = 0; i < 200 && received < sizeof(out); i++) {
+		ssize_t r = ::read(fd, buf + received, sizeof(out) - received);
+		if (r > 0) {
+			received += static_cast<size_t>(r);
+			if (received == sizeof(out)) return true;
+			continue;
+		}
+		if (r == 0) return false;
+		if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return false;
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	return received == sizeof(out);
+}
+
 bool feedAndReadBack(Fixture& f, const input_event& in, input_event& out) {
 	if (::write(f.device.w, &in, sizeof(in)) !=
 	    static_cast<ssize_t>(sizeof(in)))
 		return false;
-	for (int i = 0; i < 200; i++) {
-		ssize_t r = ::read(f.virt.r, &out, sizeof(out));
-		if (r == static_cast<ssize_t>(sizeof(out))) return true;
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	}
-	return false;
+	return readBackEvent(f.virt.r, out);
 }
 
 // ---- scan outcomes -------------------------------------------------------
@@ -187,6 +222,8 @@ void testScanThrows() {
 
 void testStartStopHappyPath() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	TouchpadLifecycle life(ownerOps());
 	CHECK(life.start(f.owner, f.ops) == StartOutcome::STARTED);
 
@@ -422,17 +459,26 @@ void testReleaseDeviceFailureRetainsThenRetryCompletes() {
 
 void testDestroyVirtualFailureRetainsThenRetryCompletes() {
 	Fixture f;
-	bool failDestroy = true;
+	bool failClose = true;
+	CleanupSyscallOps cleanupOps;
+	cleanupOps.ioctlFn = [](int, unsigned long, void*) { return 0; };
+	cleanupOps.closeFn = [&](int fd) {
+		if (failClose) {
+			errno = EIO;
+			return -1;
+		}
+		return ::close(fd);
+	};
 	f.ops.destroyVirtual = [&](int fd) {
-		if (failDestroy) return false;
-		return ::close(fd) == 0;
+		return destroyUinputVirtual(fd, cleanupOps);
 	};
 	TouchpadLifecycle life(ownerOps());
 	CHECK(life.start(f.owner, f.ops) == StartOutcome::STARTED);
 	CHECK(life.stop(f.owner) == StopOutcome::INCOMPLETE);
 	CHECK_EQ(releasesOf(f.owner), 0);
+	CHECK(!isClosed(f.virt.w));
 
-	failDestroy = false;
+	failClose = false;
 	CHECK(life.stop(f.owner) == StopOutcome::COMPLETED);
 	CHECK_EQ(releasesOf(f.owner), 1);
 	CHECK(isClosed(f.virt.w));
@@ -478,6 +524,8 @@ void testWorkerExitsWhenAllDevicesDie() {
 
 void testTransformExceptionDoesNotKillWorker() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	f.ops.transform = [](int, const input_event&) -> std::vector<input_event> {
 		throw std::runtime_error("transform exploded");
 	};
@@ -518,6 +566,8 @@ void testContinuousInputDoesNotStarveStop() {
 
 void testVirtualShortWriteCompletesRemainingBytes() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	std::atomic<int> writeCalls {0};
 	f.ops.writeVirtual = [&](int fd, const void* buf, size_t len) -> ssize_t {
 		int call = writeCalls.fetch_add(1, std::memory_order_relaxed);
@@ -545,6 +595,8 @@ void testVirtualShortWriteCompletesRemainingBytes() {
 
 void testVirtualWriteEintrAndEagainRecover() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	std::atomic<int> callNum {0};
 	f.ops.writeVirtual = [&](int fd, const void* buf, size_t len) -> ssize_t {
 		int c = callNum.fetch_add(1, std::memory_order_relaxed);
@@ -587,53 +639,57 @@ void testVirtualWriteEintrAndEagainRecover() {
 	CHECK(life.stop(f.owner) == StopOutcome::COMPLETED);
 }
 
-void testVirtualWriteStartOfEventEagainDropsWithoutKillingDevice() {
+void testVirtualWriteEagainExhaustionMarksDeviceDead() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	std::atomic<int> callNum {0};
-	f.ops.writeVirtual = [&](int fd, const void* buf, size_t len) -> ssize_t {
-		int c = callNum.fetch_add(1, std::memory_order_relaxed);
-		// Exhaust EAGAIN retries on the first event (6 consecutive EAGAINs).
-		if (c < 6) {
-			errno = EAGAIN;
-			return -1;
-		}
-		return ::write(fd, buf, len);
+	std::atomic<bool> sawSecondRead {false};
+	f.ops.transform = [&](int, const input_event& in) {
+		if (in.value == 77) sawSecondRead.store(true, std::memory_order_relaxed);
+		return std::vector<input_event> {in};
+	};
+	f.ops.writeVirtual = [&](int, const void*, size_t) -> ssize_t {
+		callNum.fetch_add(1, std::memory_order_relaxed);
+		errno = EAGAIN;
+		return -1;
 	};
 
 	TouchpadLifecycle life(ownerOps());
 	CHECK(life.start(f.owner, f.ops) == StartOutcome::STARTED);
 
-	input_event dropped {};
-	dropped.type = EV_REL;
-	dropped.code = REL_X;
-	dropped.value = 99;
-	CHECK(::write(f.device.w, &dropped, sizeof(dropped)) ==
-	      static_cast<ssize_t>(sizeof(dropped)));
+	input_event first {};
+	first.type = EV_REL;
+	first.code = REL_X;
+	first.value = 99;
+	CHECK(::write(f.device.w, &first, sizeof(first)) ==
+	      static_cast<ssize_t>(sizeof(first)));
 
-	// Wait until the first event has exhausted EAGAIN retries and been dropped.
+	// Wait until EAGAIN retries are exhausted (1 initial + 5 retries = 6 calls).
 	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
 	while (callNum.load(std::memory_order_relaxed) < 6 &&
 	       std::chrono::steady_clock::now() < deadline) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
-	CHECK(callNum.load(std::memory_order_relaxed) >= 6);
+	CHECK_EQ(callNum.load(std::memory_order_relaxed), 6);
 
-	// Second event must still be forwarded cleanly because the device stayed alive.
+	// Subsequent event must not trigger further writes because the device is dead.
 	input_event second {};
 	second.type = EV_REL;
 	second.code = REL_Y;
 	second.value = 77;
-	input_event out {};
-	CHECK(feedAndReadBack(f, second, out));
-	CHECK_EQ(out.type, EV_REL);
-	CHECK_EQ(out.code, REL_Y);
-	CHECK_EQ(out.value, 77);
+	::write(f.device.w, &second, sizeof(second));
+	std::this_thread::sleep_for(std::chrono::milliseconds(30));
+	CHECK_EQ(callNum.load(std::memory_order_relaxed), 6);
+	CHECK(!sawSecondRead.load(std::memory_order_relaxed));
 
 	CHECK(life.stop(f.owner) == StopOutcome::COMPLETED);
 }
 
 void testVirtualWriteMidPacketEagainUnrecoverableMarksDead() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	std::atomic<int> callNum {0};
 	std::atomic<bool> sawSecondRead {false};
 	f.ops.transform = [&](int, const input_event& in) {
@@ -680,6 +736,8 @@ void testVirtualWriteMidPacketEagainUnrecoverableMarksDead() {
 
 void testVirtualWriteFatalEpipeMarksDeviceDead() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	std::atomic<int> writeCalls {0};
 	f.ops.transform = [](int, const input_event& in) {
 		// Emit two events per input so we verify the second is not written after EPIPE.
@@ -712,6 +770,41 @@ void testVirtualWriteFatalEpipeMarksDeviceDead() {
 
 	CHECK_EQ(writeCalls.load(std::memory_order_relaxed), 1);
 	CHECK(life.stop(f.owner) == StopOutcome::COMPLETED);
+	CHECK_EQ(releasesOf(f.owner), 1);
+}
+
+void testVirtualWriteEintrExitsOnStop() {
+	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
+	std::atomic<int> eintrCalls {0};
+	f.ops.writeVirtual = [&](int, const void*, size_t) -> ssize_t {
+		eintrCalls.fetch_add(1, std::memory_order_relaxed);
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		errno = EINTR;
+		return -1;
+	};
+
+	TouchpadLifecycle life(ownerOps());
+	CHECK(life.start(f.owner, f.ops) == StartOutcome::STARTED);
+
+	input_event in {};
+	in.type = EV_REL;
+	in.code = REL_X;
+	in.value = 1;
+	CHECK(::write(f.device.w, &in, sizeof(in)) == static_cast<ssize_t>(sizeof(in)));
+
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+	while (eintrCalls.load(std::memory_order_relaxed) == 0 &&
+	       std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	CHECK(eintrCalls.load(std::memory_order_relaxed) > 0);
+
+	auto t0 = std::chrono::steady_clock::now();
+	CHECK(life.stop(f.owner) == StopOutcome::COMPLETED);
+	auto elapsed = std::chrono::steady_clock::now() - t0;
+	CHECK(elapsed < std::chrono::milliseconds(1000));
 	CHECK_EQ(releasesOf(f.owner), 1);
 }
 
@@ -837,7 +930,8 @@ void testDestroyUinputVirtualSemantics() {
 	CHECK_EQ(ioctlCalls, 2);
 	CHECK_EQ(closeCalls, 1);
 
-	// UI_DEV_DESTROY fails with EIO: close(fd) MUST still be called, and return false.
+	// UI_DEV_DESTROY fails with EIO, close(fd) succeeds: close(fd) MUST be called,
+	// and return true so the already-closed fd is not retained for retry.
 	ioctlCalls = 0;
 	closeCalls = 0;
 	ops.ioctlFn = [&](int, unsigned long, void*) {
@@ -848,6 +942,18 @@ void testDestroyUinputVirtualSemantics() {
 	ops.closeFn = [&](int) {
 		closeCalls++;
 		return 0;
+	};
+	CHECK(destroyUinputVirtual(15, ops));
+	CHECK_EQ(ioctlCalls, 1);
+	CHECK_EQ(closeCalls, 1);
+
+	// UI_DEV_DESTROY fails with EIO AND close(fd) fails with EIO -> returns false.
+	ioctlCalls = 0;
+	closeCalls = 0;
+	ops.closeFn = [&](int) {
+		closeCalls++;
+		errno = EIO;
+		return -1;
 	};
 	CHECK(!destroyUinputVirtual(15, ops));
 	CHECK_EQ(ioctlCalls, 1);
@@ -894,6 +1000,8 @@ void testDestructorJoinsRunningWorker() {
 
 void testWorkerInvokesResyncAfterSynDroppedReport() {
 	Fixture f;
+	ScopedFd devWrite(f.device.w);
+	ScopedFd virtRead(f.virt.r);
 	TouchpadLifecycle lc(ownerOps());
 
 	std::mutex resyncMu;
@@ -906,11 +1014,21 @@ void testWorkerInvokesResyncAfterSynDroppedReport() {
 		return std::vector<input_event>{};
 	};
 	f.ops.resyncAfterDrop = [&](int index, int fd) {
-		std::lock_guard<std::mutex> lk(resyncMu);
-		resyncCalls++;
-		resyncIndex = index;
-		resyncFd = fd;
+		{
+			std::lock_guard<std::mutex> lk(resyncMu);
+			resyncCalls++;
+			resyncIndex = index;
+			resyncFd = fd;
+		}
 		resyncCv.notify_all();
+		input_event slotEv {};
+		slotEv.type = EV_ABS;
+		slotEv.code = ABS_MT_SLOT;
+		slotEv.value = 1;
+		input_event synEv {};
+		synEv.type = EV_SYN;
+		synEv.code = SYN_REPORT;
+		return std::vector<input_event>{slotEv, synEv};
 	};
 
 	CHECK_EQ(static_cast<int>(lc.start(f.owner, f.ops)),
@@ -930,16 +1048,28 @@ void testWorkerInvokesResyncAfterSynDroppedReport() {
 
 	{
 		std::unique_lock<std::mutex> lk(resyncMu);
-		CHECK(resyncCv.wait_for(lk, std::chrono::milliseconds(1000),
-		                        [&]() { return resyncCalls == 1; }));
+		const bool signaled = resyncCv.wait_for(
+		    lk, std::chrono::milliseconds(1000),
+		    [&]() { return resyncCalls == 1; });
+		CHECK(signaled);
+		if (signaled) {
+			CHECK_EQ(resyncIndex, 0);
+			CHECK_EQ(resyncFd, f.device.r);
+		}
 	}
-	CHECK_EQ(resyncIndex, 0);
-	CHECK_EQ(resyncFd, f.device.r);
+
+	input_event out1 {};
+	input_event out2 {};
+	CHECK(readBackEvent(f.virt.r, out1));
+	CHECK_EQ(out1.type, EV_ABS);
+	CHECK_EQ(out1.code, ABS_MT_SLOT);
+	CHECK_EQ(out1.value, 1);
+	CHECK(readBackEvent(f.virt.r, out2));
+	CHECK_EQ(out2.type, EV_SYN);
+	CHECK_EQ(out2.code, SYN_REPORT);
 
 	CHECK_EQ(static_cast<int>(lc.stop(f.owner)),
 	         static_cast<int>(StopOutcome::COMPLETED));
-	::close(f.device.w);
-	::close(f.virt.r);
 	delete f.owner;
 	delete f.otherOwner;
 }
@@ -970,9 +1100,10 @@ int main() {
 	testContinuousInputDoesNotStarveStop();
 	testVirtualShortWriteCompletesRemainingBytes();
 	testVirtualWriteEintrAndEagainRecover();
-	testVirtualWriteStartOfEventEagainDropsWithoutKillingDevice();
+	testVirtualWriteEagainExhaustionMarksDeviceDead();
 	testVirtualWriteMidPacketEagainUnrecoverableMarksDead();
 	testVirtualWriteFatalEpipeMarksDeviceDead();
+	testVirtualWriteEintrExitsOnStop();
 	testCloseWakeFdSemantics();
 	testReleaseEvdevDeviceSemantics();
 	testDestroyUinputVirtualSemantics();

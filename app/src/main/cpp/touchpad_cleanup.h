@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cerrno>
+#include <cstdio>
+#include <cstring>
 #include <functional>
 #include <linux/input.h>
 #include <linux/uinput.h>
@@ -56,9 +58,11 @@ inline bool releaseEvdevDevice(int fd, const CleanupSyscallOps& ops = {}) {
 
 // Destroys a uinput virtual device (UI_DEV_DESTROY) and closes its fd.
 // Retries ioctl on EINTR. Always attempts close(fd) even if UI_DEV_DESTROY
-// fails so the file descriptor is not leaked. Returns false if either
-// UI_DEV_DESTROY or close fails with a real error (excluding already-gone
-// ENODEV/EBADF or Linux close EINTR).
+// fails so the file descriptor is not leaked. Logs unexpected UI_DEV_DESTROY
+// failures (other than ENODEV/EBADF/EINTR) to stderr, and returns closeOk
+// so cleanupResources() never retains an already-closed fd for retry on a
+// potentially reused fd number. Returns false if close(fd) fails with a real
+// error (excluding Linux close EINTR or already-closed EBADF).
 inline bool destroyUinputVirtual(int fd, const CleanupSyscallOps& ops = {}) {
 	if (fd < 0) return true;
 	if (!ops.ioctlFn || !ops.closeFn) return false;
@@ -68,10 +72,12 @@ inline bool destroyUinputVirtual(int fd, const CleanupSyscallOps& ops = {}) {
 		rc = ops.ioctlFn(fd, UI_DEV_DESTROY, nullptr);
 	} while (rc < 0 && errno == EINTR);
 
-	bool destroyOk = (rc == 0);
-	if (!destroyOk) {
+	if (rc < 0) {
 		const int err = errno;
-		destroyOk = (err == ENODEV || err == EBADF);
+		if (err != ENODEV && err != EBADF && err != EINTR) {
+			std::fprintf(stderr, "UI_DEV_DESTROY failed for fd %d: %s (%d)\n",
+			             fd, std::strerror(err), err);
+		}
 	}
 
 	bool closeOk = (ops.closeFn(fd) == 0);
@@ -80,7 +86,7 @@ inline bool destroyUinputVirtual(int fd, const CleanupSyscallOps& ops = {}) {
 		closeOk = (closeErr == EINTR || closeErr == EBADF);
 	}
 
-	return destroyOk && closeOk;
+	return closeOk;
 }
 
 } // namespace touchpad

@@ -91,6 +91,9 @@ struct RelativeBaseline {
 	bool hasX = false;
 	bool hasY = false;
 	bool dropped = false;
+	bool btnMouseDown = false;
+	bool btnRightDown = false;
+	bool btnMiddleDown = false;
 	std::vector<input_event> pendingEvents;
 
 	void resetTouchAndPacket() {
@@ -126,6 +129,16 @@ public:
 
 				std::vector<input_event> out;
 				out.swap(state.pendingEvents);
+				for (const auto& ev : out) {
+					if (ev.type == EV_KEY) {
+						const bool down = (ev.value != 0);
+						switch (ev.code) {
+							case BTN_MOUSE: state.btnMouseDown = down; break;
+							case BTN_RIGHT: state.btnRightDown = down; break;
+							case BTN_MIDDLE: state.btnMiddleDown = down; break;
+						}
+					}
+				}
 				input_event syn {};
 				syn.type = EV_SYN;
 				syn.code = SYN_REPORT;
@@ -198,8 +211,8 @@ public:
 		}
 	}
 
-	void resyncFromDevice(int evdevIndex, int evdevFd, StateQueryOps ops = {}) {
-		if (evdevIndex < 0 || evdevFd < 0) return;
+	std::vector<input_event> resyncFromDevice(int evdevIndex, int evdevFd, StateQueryOps ops = {}) {
+		if (evdevIndex < 0 || evdevFd < 0) return {};
 		const auto idx = static_cast<size_t>(evdevIndex);
 		if (idx >= baselines_.size()) baselines_.resize(idx + 1);
 		RelativeBaseline& state = baselines_[idx];
@@ -211,22 +224,43 @@ public:
 		constexpr size_t kKeyBytes = (KEY_MAX / 8) + 1;
 		uint8_t keyBits[kKeyBytes] {};
 		if (retryIoctl(ops.ioctl, evdevFd, EVIOCGKEY(sizeof(keyBits)), keyBits) < 0) {
-			return;
+			return {};
 		}
-		const bool btnTouchDown = (keyBits[BTN_TOUCH / 8] & (1u << (BTN_TOUCH % 8))) != 0;
-		state.touchDown = btnTouchDown;
-		if (!btnTouchDown) return;
 
-		struct input_absinfo absX {};
-		if (retryIoctl(ops.ioctl, evdevFd, EVIOCGABS(ABS_X), &absX) >= 0 && absX.value > 1) {
-			state.lastX = absX.value;
-			state.hasX = true;
+		auto isKeyDown = [&](uint16_t code) -> bool {
+			return (keyBits[code / 8] & (1u << (code % 8))) != 0;
+		};
+		state.touchDown = isKeyDown(BTN_TOUCH);
+
+		struct ButtonMapping {
+			uint16_t code;
+			bool RelativeBaseline::* delivered;
+		};
+		static constexpr ButtonMapping kButtons[] = {
+			{BTN_MOUSE, &RelativeBaseline::btnMouseDown},
+			{BTN_RIGHT, &RelativeBaseline::btnRightDown},
+			{BTN_MIDDLE, &RelativeBaseline::btnMiddleDown},
+		};
+
+		std::vector<input_event> out;
+		for (const auto& btn : kButtons) {
+			const bool queriedDown = isKeyDown(btn.code);
+			if (queriedDown != state.*(btn.delivered)) {
+				input_event ev {};
+				ev.type = EV_KEY;
+				ev.code = btn.code;
+				ev.value = queriedDown ? 1 : 0;
+				out.push_back(ev);
+				state.*(btn.delivered) = queriedDown;
+			}
 		}
-		struct input_absinfo absY {};
-		if (retryIoctl(ops.ioctl, evdevFd, EVIOCGABS(ABS_Y), &absY) >= 0 && absY.value > 1) {
-			state.lastY = absY.value;
-			state.hasY = true;
+		if (!out.empty()) {
+			input_event syn {};
+			syn.type = EV_SYN;
+			syn.code = SYN_REPORT;
+			out.push_back(syn);
 		}
+		return out;
 	}
 
 	void reset() { baselines_.clear(); }
