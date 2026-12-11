@@ -75,6 +75,7 @@ class RemoteService @JvmOverloads constructor(
     }
     private var activityObserverService: ActivityObserverService? = null
     private var cursorView: View? = null
+    private var serverCursorOverlayUnavailable = false
     private var TYPE_SECURE_SYSTEM_OVERLAY = 0
     private val mHandler = Handler(Looper.getMainLooper())
     private var waylandCapture: WaylandCaptureNative? = null
@@ -102,6 +103,8 @@ class RemoteService @JvmOverloads constructor(
     private val appUid: Int by lazy {
         context.packageManager.getPackageUid(BuildConfig.APPLICATION_ID, 0)
     }
+
+    private fun resolveAppUidOrNull(): Int? = runCatching { appUid }.getOrNull()
 
     private fun enforceCaller() {
         if (getCallingUid() != appUid && getCallingPid() != Process.myPid())
@@ -145,12 +148,22 @@ class RemoteService @JvmOverloads constructor(
         init()
     }
 
-    private fun getWindowManager(displayId: Int): WindowManager {
+    private fun getWindowManager(displayId: Int): WindowManager? {
         return try {
             prepareCursorOverlayWindow(displayId)
         } catch (e: Exception) {
-            XtLogger.error(TAG, "Failed to prepare cursor overlay window; falling back to default WindowManager", e)
-            context.getSystemService(WindowManager::class.java)
+            cursorView = null
+            val isNonAppUid = resolveAppUidOrNull()?.let { Process.myUid() != it } ?: true
+            if (CursorOverlayPolicy.isExpectedServerCursorRejection(e) && isNonAppUid) {
+                serverCursorOverlayUnavailable = true
+                XtLogger.warn(
+                    TAG,
+                    "Server cursor overlay window unavailable; falling back to client cursor overlay (${e.javaClass.simpleName}: ${e.message})"
+                )
+            } else {
+                XtLogger.error(TAG, "Failed to prepare cursor overlay window; falling back to client cursor overlay", e)
+            }
+            null
         }
     }
 
@@ -191,12 +204,32 @@ class RemoteService @JvmOverloads constructor(
         }
     }
 
+    private fun detachServerCursorView() {
+        val view = cursorView ?: return
+        cursorView = null
+        val wm = mWindowManager
+        try {
+            if (view.isAttachedToWindow) {
+                wm?.removeView(view)
+            } else if (view.parent != null) {
+                wm?.removeViewImmediate(view)
+            }
+        } catch (e: Exception) {
+            XtLogger.warn(TAG, "Failed to remove previous server cursor overlay view", e)
+        }
+    }
+
     /**
      * Prepares and adds the cursor overlay view to the WindowManager
      * with an empty touchable region.
      */
     private fun addCursorView() {
         val view = cursorView ?: return
+        val wm = mWindowManager
+        if (wm == null) {
+            cursorView = null
+            return
+        }
 
         if (view.isAttachedToWindow) {
             view.visibility = View.VISIBLE
@@ -204,10 +237,18 @@ class RemoteService @JvmOverloads constructor(
             val params = Utils.getPointerLayoutParams(TYPE_SECURE_SYSTEM_OVERLAY)
             try {
                 Utils.applyEmptyTouchableRegion(view)
-                mWindowManager!!.addView(view, params)
-            } catch (e: IllegalStateException) { // A14 QPR3 issue https://gist.github.com/RikkaW/be3fe4178903702c54ec73b2fc1187fe
+                wm.addView(view, params)
+            } catch (e: RuntimeException) { // A14 QPR3+ rejects non-app openSession https://gist.github.com/RikkaW/be3fe4178903702c54ec73b2fc1187fe
                 cursorView = null
-                XtLogger.error(TAG, "Failed to attach cursor overlay view", e)
+                if (CursorOverlayPolicy.isExpectedServerCursorRejection(e)) {
+                    serverCursorOverlayUnavailable = true
+                    XtLogger.warn(
+                        TAG,
+                        "Server cursor overlay rejected by WindowManager; falling back to client cursor overlay (${e.javaClass.simpleName}: ${e.message})"
+                    )
+                } else {
+                    XtLogger.error(TAG, "Failed to attach cursor overlay view; falling back to client cursor overlay", e)
+                }
             }
         }
     }
@@ -227,17 +268,18 @@ class RemoteService @JvmOverloads constructor(
         TYPE_SECURE_SYSTEM_OVERLAY = WindowManager.LayoutParams::class.java
             .getField("TYPE_SECURE_SYSTEM_OVERLAY").getInt(null)
 
-        val display: Display =
-            context.getSystemService(DisplayManager::class.java).getDisplay(displayId)
-        this.context = this.context.createDisplayContext(display)
+        val display: Display = context.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(displayId)
+            ?: throw IllegalArgumentException("Display $displayId unavailable")
+        var overlayContext = context.createDisplayContext(display)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            this.context = this.context.createWindowContext(display, TYPE_SECURE_SYSTEM_OVERLAY, null)
+            overlayContext = overlayContext.createWindowContext(display, TYPE_SECURE_SYSTEM_OVERLAY, null)
         }
-        val windowManager: WindowManager = this.context.getSystemService(WindowManager::class.java)
+        overlayContext.setTheme(R.style.Theme_XtMapper)
+        val windowManager: WindowManager = overlayContext.getSystemService(WindowManager::class.java)
 
-        val layoutInflater: LayoutInflater = this.context.getSystemService(LayoutInflater::class.java)
-        this.context.setTheme(R.style.Theme_XtMapper)
+        val layoutInflater: LayoutInflater = overlayContext.getSystemService(LayoutInflater::class.java)
         cursorView = CursorBinding.inflate(layoutInflater).root
 
         val sWindowToken = Binder()
@@ -611,11 +653,27 @@ class RemoteService @JvmOverloads constructor(
             return
         }
 
-        mWindowManager = getWindowManager(displayId)
-        if (nativeWaylandFd == null && keymapConfig.pointerMode != KeymapConfig.POINTER_SYSTEM) {
+        detachServerCursorView()
+        val shouldAttemptServerCursor = CursorOverlayPolicy.shouldAttemptServerCursorOverlay(
+            sdkInt = Build.VERSION.SDK_INT,
+            myUid = Process.myUid(),
+            appUid = resolveAppUidOrNull(),
+            pointerMode = keymapConfig.pointerMode,
+            isNativeWayland = nativeWaylandFd != null,
+            serverCursorUnavailable = serverCursorOverlayUnavailable,
+        )
+        if (shouldAttemptServerCursor) {
+            mWindowManager = getWindowManager(displayId)
             addCursorView()
         } else {
+            mWindowManager = null
             cursorView = null
+            if (nativeWaylandFd == null && keymapConfig.pointerMode != KeymapConfig.POINTER_SYSTEM) {
+                XtLogger.info(
+                    TAG,
+                    "Skipping server cursor overlay (sdk=${Build.VERSION.SDK_INT}, uid=${Process.myUid()}, pointerMode=${keymapConfig.pointerMode}); using client cursor overlay"
+                )
+            }
         }
 
         if (!isCurrentStartRequest(clientBinder, deathRecipient, requestId)) {

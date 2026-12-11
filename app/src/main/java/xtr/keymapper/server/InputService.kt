@@ -59,19 +59,23 @@ class InputService @Throws(RemoteException::class) constructor(
 
     init {
         profile.scale(screenWidth.toFloat(), screenHeight.toFloat())
-        currentPointerMode = if (keymapConfig.pointerMode == KeymapConfig.POINTER_OVERLAY && cursorView == null) {
-            Log.i(RemoteService.TAG, "Server cursor unavailable; using the client callback in combined mode")
-            KeymapConfig.POINTER_COMBINED
-        } else {
-            keymapConfig.pointerMode
+        currentPointerMode = keymapConfig.pointerMode
+        input = Input(displayId)
+
+        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor) && cursorView == null) {
+            val message = "Server cursor unavailable; using client cursor overlay for pointerMode=$currentPointerMode"
+            Log.i(RemoteService.TAG, message)
+            XtLogger.info(RemoteService.TAG, message)
         }
-        if (!usesHostCursor && currentPointerMode != KeymapConfig.POINTER_OVERLAY) {
+        if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
             initMouseCursor(screenWidth, screenHeight)
             // Reduce visibility of system pointer
             cursorSetX(0)
             cursorSetY(0)
         }
-        if (!usesHostCursor && currentPointerMode != KeymapConfig.POINTER_SYSTEM) showCursor()
+        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) {
+            showCursor()
+        }
 
         this.touchpadInputMode = if (isWaylandClient) KeymapConfig.TOUCHPAD_DISABLED else keymapConfig.touchpadInputMode
 
@@ -81,7 +85,6 @@ class InputService @Throws(RemoteException::class) constructor(
 
         keyEventHandler = KeyEventHandler(this)
         keyEventHandler.init()
-        input = Input(displayId)
         touchJitter.setScreenDimensions(screenWidth, screenHeight)
 
         if (keymapConfig.isRootMode && keymapConfig.blockKeyboardInput && !isWaylandClient) {
@@ -104,8 +107,9 @@ class InputService @Throws(RemoteException::class) constructor(
     }
 
     override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {
-        if (input.noPointersDown() && currentPointerMode == KeymapConfig.POINTER_OVERLAY)
-            input.injectTouch(MotionEvent.ACTION_HOVER_MOVE, pointerId, 1.0f, x, y)
+        if (CursorOverlayPolicy.usesTouchHover(currentPointerMode)) {
+            input.injectHoverIfIdle(pointerId, x, y)
+        }
     }
 
     override fun injectRightClickEvent(x: Float, y: Float, pointerId: Int, pressed: Boolean) {
@@ -158,41 +162,43 @@ class InputService @Throws(RemoteException::class) constructor(
     }
 
     override fun moveCursorX(x: Int) {
-        if (usesHostCursor) return
-        val view = cursorView
-        if (view != null) {
-            mHandler.post { view.x = x.toFloat() }
-        } else {
-            try {
-                mCallback.setCursorX(x)
-            } catch (ignored: RemoteException) {
+        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) {
+            val view = cursorView
+            if (view != null) {
+                mHandler.post { view.x = x.toFloat() }
+            } else {
+                try {
+                    mCallback.setCursorX(x)
+                } catch (ignored: RemoteException) {
+                }
             }
         }
-        if (currentPointerMode != KeymapConfig.POINTER_OVERLAY) {
+        if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
             // To avoid conflict with touch input when moving virtual pointer
             if (input.noPointersDown()) cursorSetX(x)
         }
     }
 
     override fun moveCursorY(y: Int) {
-        if (usesHostCursor) return
-        val view = cursorView
-        if (view != null) {
-            mHandler.post { view.y = y.toFloat() }
-        } else {
-            try {
-                mCallback.setCursorY(y)
-            } catch (ignored: RemoteException) {
+        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) {
+            val view = cursorView
+            if (view != null) {
+                mHandler.post { view.y = y.toFloat() }
+            } else {
+                try {
+                    mCallback.setCursorY(y)
+                } catch (ignored: RemoteException) {
+                }
             }
         }
-        if (currentPointerMode != KeymapConfig.POINTER_OVERLAY) {
+        if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
             // To avoid conflict with touch input when moving virtual pointer
             if (input.noPointersDown()) cursorSetY(y)
         }
     }
 
     override fun hideCursor() {
-        if (usesHostCursor) return
+        if (!CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) return
         val view = cursorView
         if (view != null) {
             mHandler.post { view.visibility = View.GONE }
@@ -206,7 +212,7 @@ class InputService @Throws(RemoteException::class) constructor(
     }
 
     override fun showCursor() {
-        if (usesHostCursor) return
+        if (!CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) return
         val view = cursorView
         if (view != null) {
             mHandler.post { view.visibility = View.VISIBLE }
