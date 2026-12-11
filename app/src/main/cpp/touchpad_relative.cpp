@@ -29,6 +29,9 @@ Java_xtr_keymapper_server_InputService_startTouchpadRelative(JNIEnv *env, jobjec
 		ops.transform = [transformer](int index, const input_event& in) {
 			return transformer->transform(index, in);
 		};
+		ops.resyncAfterDrop = [transformer](int index, int evdevFd) {
+			transformer->resyncFromDevice(index, evdevFd);
+		};
 		return touchpad::startTouchpad(env, thiz, lifecycle(), std::move(ops));
 	} catch (...) {
 		return static_cast<jint>(touchpad::StartOutcome::INTERNAL_ERROR);

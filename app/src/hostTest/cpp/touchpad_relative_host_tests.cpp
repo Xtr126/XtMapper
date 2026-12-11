@@ -339,6 +339,97 @@ void testSetupUinputFailsAtEveryIoctlStep() {
 	}
 }
 
+void testSynDroppedResyncWhileFingerDown() {
+	RelativeTransformer t;
+
+	// Finger goes down and establishes baseline at (100, 200).
+	CHECK(t.transform(0, makeEvent(EV_KEY, BTN_TOUCH, 1)).empty());
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 100)).empty());
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_Y, 200)).empty());
+	CHECK(t.transform(0, synReport()).empty());
+
+	// SYN_DROPPED arrives, followed by SYN_REPORT.
+	CHECK(t.transform(0, synDropped()).empty());
+	CHECK(t.transform(0, synReport()).empty());
+
+	// Query device state: BTN_TOUCH is still down, finger is now at (350, 420).
+	RelativeTransformer::StateQueryOps qops;
+	int keyCalls = 0;
+	qops.ioctl = [&](int fd, unsigned long req, void* arg) -> int {
+		CHECK_EQ(fd, 55);
+		if (req == EVIOCGKEY((KEY_MAX / 8) + 1)) {
+			keyCalls++;
+			if (keyCalls == 1) {
+				errno = EINTR;
+				return -1;
+			}
+			auto* bits = static_cast<uint8_t*>(arg);
+			bits[BTN_TOUCH / 8] |= static_cast<uint8_t>(1u << (BTN_TOUCH % 8));
+			return 0;
+		}
+		if (req == EVIOCGABS(ABS_X)) {
+			static_cast<input_absinfo*>(arg)->value = 350;
+			return 0;
+		}
+		if (req == EVIOCGABS(ABS_Y)) {
+			static_cast<input_absinfo*>(arg)->value = 420;
+			return 0;
+		}
+		return -1;
+	};
+	t.resyncFromDevice(0, 55, qops);
+	CHECK_EQ(keyCalls, 2);
+
+	// Immediate motion without a fresh BTN_TOUCH must emit relative deltas from (350, 420).
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 362)).empty());
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_Y, 415)).empty());
+	auto pkt = t.transform(0, synReport());
+	CHECK_EQ(pkt.size(), size_t{3});
+	if (pkt.size() == 3) {
+		CHECK_EQ(pkt[0].code, REL_X);
+		CHECK_EQ(pkt[0].value, 12);
+		CHECK_EQ(pkt[1].code, REL_Y);
+		CHECK_EQ(pkt[1].value, -5);
+		CHECK_EQ(pkt[2].code, SYN_REPORT);
+	}
+}
+
+void testSynDroppedResyncWhenFingerLiftedOrQueryFails() {
+	RelativeTransformer t;
+	CHECK(t.transform(0, makeEvent(EV_KEY, BTN_TOUCH, 1)).empty());
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 100)).empty());
+	CHECK(t.transform(0, synReport()).empty());
+
+	CHECK(t.transform(0, synDropped()).empty());
+	CHECK(t.transform(0, synReport()).empty());
+
+	// Finger was lifted during drop (BTN_TOUCH bit = 0).
+	RelativeTransformer::StateQueryOps qopsUp;
+	qopsUp.ioctl = [](int, unsigned long req, void* arg) -> int {
+		if (req == EVIOCGKEY((KEY_MAX / 8) + 1)) {
+			std::memset(arg, 0, (KEY_MAX / 8) + 1);
+			return 0;
+		}
+		return -1;
+	};
+	t.resyncFromDevice(0, 55, qopsUp);
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 120)).empty());
+	CHECK(t.transform(0, synReport()).empty());
+
+	// EVIOCGKEY failure falls back safely to touchDown = false.
+	CHECK(t.transform(0, makeEvent(EV_KEY, BTN_TOUCH, 1)).empty());
+	CHECK(t.transform(0, synDropped()).empty());
+	CHECK(t.transform(0, synReport()).empty());
+	RelativeTransformer::StateQueryOps qopsFail;
+	qopsFail.ioctl = [](int, unsigned long, void*) -> int {
+		errno = ENODEV;
+		return -1;
+	};
+	t.resyncFromDevice(0, 55, qopsFail);
+	CHECK(t.transform(0, makeEvent(EV_ABS, ABS_X, 140)).empty());
+	CHECK(t.transform(0, synReport()).empty());
+}
+
 } // namespace
 
 int main() {
@@ -346,6 +437,8 @@ int main() {
 	testBtnTouchAndKeyForwardingPacket();
 	testMultipleDevicesAndNegativeIndexBounds();
 	testSynDroppedAndRecovery();
+	testSynDroppedResyncWhileFingerDown();
+	testSynDroppedResyncWhenFingerLiftedOrQueryFails();
 	testSetupUinputSuccess();
 	testSetupUinputOpenFailure();
 	testSetupUinputFailsAtEveryIoctlStep();

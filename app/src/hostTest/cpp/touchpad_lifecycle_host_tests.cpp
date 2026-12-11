@@ -892,6 +892,58 @@ void testDestructorJoinsRunningWorker() {
 	CHECK(isClosed(f.wake));
 }
 
+void testWorkerInvokesResyncAfterSynDroppedReport() {
+	Fixture f;
+	TouchpadLifecycle lc(ownerOps());
+
+	std::mutex resyncMu;
+	std::condition_variable resyncCv;
+	int resyncCalls = 0;
+	int resyncIndex = -1;
+	int resyncFd = -1;
+
+	f.ops.transform = [](int, const input_event&) {
+		return std::vector<input_event>{};
+	};
+	f.ops.resyncAfterDrop = [&](int index, int fd) {
+		std::lock_guard<std::mutex> lk(resyncMu);
+		resyncCalls++;
+		resyncIndex = index;
+		resyncFd = fd;
+		resyncCv.notify_all();
+	};
+
+	CHECK_EQ(static_cast<int>(lc.start(f.owner, f.ops)),
+	         static_cast<int>(StartOutcome::STARTED));
+
+	input_event evs[3] {};
+	evs[0].type = EV_SYN;
+	evs[0].code = SYN_DROPPED;
+	evs[1].type = EV_ABS;
+	evs[1].code = ABS_X;
+	evs[1].value = 123;
+	evs[2].type = EV_SYN;
+	evs[2].code = SYN_REPORT;
+
+	CHECK_EQ(::write(f.device.w, evs, sizeof(evs)),
+	         static_cast<ssize_t>(sizeof(evs)));
+
+	{
+		std::unique_lock<std::mutex> lk(resyncMu);
+		CHECK(resyncCv.wait_for(lk, std::chrono::milliseconds(1000),
+		                        [&]() { return resyncCalls == 1; }));
+	}
+	CHECK_EQ(resyncIndex, 0);
+	CHECK_EQ(resyncFd, f.device.r);
+
+	CHECK_EQ(static_cast<int>(lc.stop(f.owner)),
+	         static_cast<int>(StopOutcome::COMPLETED));
+	::close(f.device.w);
+	::close(f.virt.r);
+	delete f.owner;
+	delete f.otherOwner;
+}
+
 } // namespace
 
 int main() {
@@ -925,6 +977,7 @@ int main() {
 	testReleaseEvdevDeviceSemantics();
 	testDestroyUinputVirtualSemantics();
 	testDestructorJoinsRunningWorker();
+	testWorkerInvokesResyncAfterSynDroppedReport();
 
 	if (g_failures != 0) {
 		std::fprintf(stderr, "%d check(s) FAILED\n", g_failures);

@@ -52,6 +52,7 @@ struct LifecycleOps {
 	std::function<bool()> joinWorker;                     // false = INCOMPLETE; never detached
 	std::function<std::vector<input_event>(int evdevIndex, const input_event& in)> transform;
 	std::function<ssize_t(int fd, const void* buf, size_t len)> writeVirtual; // optional; defaults to ::write
+	std::function<void(int evdevIndex, int evdevFd)> resyncAfterDrop; // optional; called after SYN_DROPPED -> SYN_REPORT
 };
 
 class TouchpadLifecycle {

@@ -105,13 +105,14 @@ void TouchpadLifecycle::workerLoop() {
 		int evdev;
 		int virt;
 		bool dead;
+		bool inSynDrop;
 	};
 	std::vector<Dev> local;
 	int wake;
 	{
 		std::lock_guard<std::mutex> lk(mu_);
 		local.reserve(devices_.size());
-		for (const auto& d : devices_) local.push_back({d.evdev, d.virt, false});
+		for (const auto& d : devices_) local.push_back({d.evdev, d.virt, false, false});
 		wake = wakeFd_;
 	}
 
@@ -160,11 +161,24 @@ void TouchpadLifecycle::workerLoop() {
 						readFailed = true;
 						break;
 					}
+					if (in.type == EV_SYN && in.code == SYN_DROPPED) {
+						dev->inSynDrop = true;
+					}
+					const bool finishedDrop = dev->inSynDrop && in.type == EV_SYN && in.code == SYN_REPORT;
 					std::vector<input_event> outs;
 					try {
 						outs = ops_.transform(static_cast<int>(index), in);
 					} catch (...) {
 						outs.clear();
+					}
+					if (finishedDrop) {
+						dev->inSynDrop = false;
+						if (ops_.resyncAfterDrop) {
+							try {
+								ops_.resyncAfterDrop(static_cast<int>(index), dev->evdev);
+							} catch (...) {
+							}
+						}
 					}
 					for (const auto& out : outs) {
 						if (!writeVirtualEvent(ops_.writeVirtual, dev->virt, out)) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
@@ -178,6 +179,54 @@ public:
 		}
 
 		return {};
+	}
+
+	struct StateQueryOps {
+		std::function<int(int fd, unsigned long request, void* arg)> ioctl;
+	};
+
+	static int defaultStateQueryIoctl(int fd, unsigned long request, void* arg) {
+		return ::ioctl(fd, request, arg);
+	}
+
+	static int retryIoctl(const std::function<int(int, unsigned long, void*)>& fn,
+	                      int fd, unsigned long request, void* arg) {
+		for (;;) {
+			int rc = fn(fd, request, arg);
+			if (rc < 0 && errno == EINTR) continue;
+			return rc;
+		}
+	}
+
+	void resyncFromDevice(int evdevIndex, int evdevFd, StateQueryOps ops = {}) {
+		if (evdevIndex < 0 || evdevFd < 0) return;
+		const auto idx = static_cast<size_t>(evdevIndex);
+		if (idx >= baselines_.size()) baselines_.resize(idx + 1);
+		RelativeBaseline& state = baselines_[idx];
+		state.resetTouchAndPacket();
+		state.dropped = false;
+
+		if (!ops.ioctl) ops.ioctl = defaultStateQueryIoctl;
+
+		constexpr size_t kKeyBytes = (KEY_MAX / 8) + 1;
+		uint8_t keyBits[kKeyBytes] {};
+		if (retryIoctl(ops.ioctl, evdevFd, EVIOCGKEY(sizeof(keyBits)), keyBits) < 0) {
+			return;
+		}
+		const bool btnTouchDown = (keyBits[BTN_TOUCH / 8] & (1u << (BTN_TOUCH % 8))) != 0;
+		state.touchDown = btnTouchDown;
+		if (!btnTouchDown) return;
+
+		struct input_absinfo absX {};
+		if (retryIoctl(ops.ioctl, evdevFd, EVIOCGABS(ABS_X), &absX) >= 0 && absX.value > 1) {
+			state.lastX = absX.value;
+			state.hasX = true;
+		}
+		struct input_absinfo absY {};
+		if (retryIoctl(ops.ioctl, evdevFd, EVIOCGABS(ABS_Y), &absY) >= 0 && absY.value > 1) {
+			state.lastY = absY.value;
+			state.hasY = true;
+		}
 	}
 
 	void reset() { baselines_.clear(); }
