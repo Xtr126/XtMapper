@@ -11,7 +11,61 @@ namespace touchpad {
 namespace {
 constexpr int kPollBackstopMs = 1000;
 constexpr int kMaxDrainPerWake = 128;
+constexpr int kMaxEagainRetries = 5;
+constexpr int kEagainPollMs = 2;
 constexpr auto kStopWait = std::chrono::milliseconds(5000);
+
+// Writes a single input_event to a non-blocking virtual uinput fd.
+// Returns true if the full event was written or cleanly dropped at byte 0
+// after bounded EAGAIN retries (leaving the stream uncorrupted).
+// Returns false on fatal write errors (EPIPE, EBADF, ENODEV, EIO, 0-byte
+// write, or unrecoverable mid-packet short write), signalling that the
+// virtual device is dead and must stop receiving further writes.
+bool writeVirtualEvent(const std::function<ssize_t(int, const void*, size_t)>& writeFn,
+                       int fd, const input_event& ev) {
+	if (fd < 0 || !writeFn) return false;
+	const auto* ptr = reinterpret_cast<const uint8_t*>(&ev);
+	size_t remaining = sizeof(ev);
+	int eagainRetries = 0;
+
+	while (remaining > 0) {
+		ssize_t w = writeFn(fd, ptr, remaining);
+		if (w > 0) {
+			const size_t written = static_cast<size_t>(w);
+			if (written > remaining) return false;
+			ptr += written;
+			remaining -= written;
+			eagainRetries = 0;
+			continue;
+		}
+		if (w == 0) {
+			return false;
+		}
+		const int err = errno;
+		if (err == EINTR) {
+			continue;
+		}
+		if (err == EAGAIN || err == EWOULDBLOCK) {
+			if (++eagainRetries > kMaxEagainRetries) {
+				// Start-of-event: safe to drop without corrupting input_event framing.
+				// Mid-packet: cannot drop without leaving a partial struct on the fd.
+				return remaining == sizeof(ev);
+			}
+			pollfd pfd {fd, POLLOUT, 0};
+			int pr = ::poll(&pfd, 1, kEagainPollMs);
+			if (pr > 0 && (pfd.revents & (POLLERR | POLLHUP))) {
+				return false;
+			}
+			if ((pr < 0 && errno != EINTR) || (pr > 0 && (pfd.revents & POLLNVAL))) {
+				std::this_thread::yield();
+			}
+			continue;
+		}
+		// Fatal errors: EPIPE, EBADF, ENODEV, EIO, etc.
+		return false;
+	}
+	return true;
+}
 } // namespace
 
 TouchpadLifecycle::TouchpadLifecycle(OwnerOps ownerOps) : ownerOps_(std::move(ownerOps)) {}
@@ -112,8 +166,13 @@ void TouchpadLifecycle::workerLoop() {
 					} catch (...) {
 						outs.clear();
 					}
-					for (const auto& out : outs)
-						::write(dev->virt, &out, sizeof(out));
+					for (const auto& out : outs) {
+						if (!writeVirtualEvent(ops_.writeVirtual, dev->virt, out)) {
+							dev->dead = true;
+							break;
+						}
+					}
+					if (dev->dead) break;
 				}
 				if (readFailed) {
 					if (r == 0) dev->dead = true;
@@ -240,6 +299,10 @@ StartOutcome TouchpadLifecycle::start(void* owner, LifecycleOps ops) {
 			ops_.joinWorker = [this]() {
 				if (workerThread_.joinable()) workerThread_.join();
 				return true;
+			};
+		if (!ops_.writeVirtual)
+			ops_.writeVirtual = [](int fd, const void* buf, size_t len) {
+				return ::write(fd, buf, len);
 			};
 	} catch (...) {
 		lk.unlock();
