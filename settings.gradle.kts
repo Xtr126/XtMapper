@@ -1,8 +1,9 @@
 pluginManagement {
     repositories {
+        maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
         google()
-        mavenCentral()
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 plugins {
@@ -12,6 +13,7 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
         google()
         mavenCentral()
         maven(url = "https://jitpack.io")
