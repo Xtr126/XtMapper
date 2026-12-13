@@ -197,6 +197,9 @@ class Input internal constructor(
             val now = uptimeClock()
             val existingIndex = pointersState.findPointerIndex(pointerId)
             if (!pressed && existingIndex == -1) {
+                if (pointerId == MouseEventHandler.pointerId.toLong()) {
+                    pressedMouseButtons = pressedMouseButtons and actionButton.inv()
+                }
                 return
             }
 
@@ -232,6 +235,7 @@ class Input internal constructor(
             val pressure = 1.0f
             var action = when {
                 source == InputDevice.SOURCE_MOUSE && pressed && existingIndex != -1 -> MotionEvent.ACTION_BUTTON_PRESS
+                source == InputDevice.SOURCE_MOUSE && !pressed && pressedMouseButtons != 0 -> MotionEvent.ACTION_BUTTON_RELEASE
                 pressed -> MotionEvent.ACTION_DOWN
                 else -> MotionEvent.ACTION_UP
             }
