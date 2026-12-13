@@ -158,7 +158,7 @@ class InputConcurrencyInstrumentationTest {
                 try {
                     start.await()
                     for (i in 0 until 80) {
-                        service.injectScroll(100f, 100f, if (i % 2 == 0) 0.5f else -0.5f)
+                        service.injectScroll(100f, 100f, 1.0f)
                         service.injectHoverEvent(20f + i, 30f, 36)
                         Thread.sleep(1)
                     }
@@ -201,6 +201,7 @@ class InputConcurrencyInstrumentationTest {
 
             val snapshot = synchronized(recorder.events) { recorder.events.toList() }
             assertTrue("Expected real MotionEvents to be injected", snapshot.isNotEmpty())
+            assertTrue("Expected at least one ACTION_SCROLL event", snapshot.any { it.actionMasked == MotionEvent.ACTION_SCROLL })
             assertValidMotionSnapshots(snapshot)
         } finally {
             instrumentation.runOnMainSync {
