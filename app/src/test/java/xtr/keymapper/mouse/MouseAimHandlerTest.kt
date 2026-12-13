@@ -181,11 +181,14 @@ class MouseAimHandlerTest {
         }
 
         start.countDown()
-        assertTrue(done.await(15, TimeUnit.SECONDS))
-        handler.stop()
-        workers.shutdownNow()
-        executor.shutdown()
-        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
+        try {
+            assertTrue(done.await(15, TimeUnit.SECONDS))
+        } finally {
+            workers.shutdownNow()
+            handler.stop()
+            executor.shutdownNow()
+            executor.awaitTermination(5, TimeUnit.SECONDS)
+        }
         failure.get()?.let { throw AssertionError("Unexpected MouseAimHandler concurrency failure", it) }
 
         // Verify we never got consecutive DOWN without UP or MOVE right after UP while stopped/resetting
