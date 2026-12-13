@@ -106,12 +106,12 @@ class MouseAimHandlerTest {
     @Test
     fun stopAndCancelPendingResetInvalidateDelayedResetAction() {
         val scheduled = mutableListOf<Runnable>()
-        var cancelled = false
+        var cancelCount = 0
         val config = MouseAimConfig(500f, 500f, 100f, 100f, 50f, 50f, true, 1f, 1f, false)
         val handler = MouseAimHandler(
             config = config,
             scheduleDelayed = { _, action -> scheduled.add(action) },
-            cancelScheduled = { cancelled = true },
+            cancelScheduled = { cancelCount++ },
         )
         val fakeInput = FakeInputInterface()
         handler.setInterface(fakeInput)
@@ -119,8 +119,9 @@ class MouseAimHandlerTest {
 
         handler.resetPointer()
         val staleRunnable = scheduled.single()
+        val cancelsBeforeStop = cancelCount
         handler.stop()
-        assertTrue(cancelled)
+        assertTrue(cancelCount > cancelsBeforeStop)
         val countAfterStop = fakeInput.injected.size
 
         // Even if an already-queued runnable fires on Looper after stop(), it must be a no-op
@@ -130,7 +131,9 @@ class MouseAimHandlerTest {
         // Same check for cancelPendingReset()
         handler.resetPointer()
         val staleRunnable2 = scheduled.last()
+        val cancelsBeforeCancel = cancelCount
         handler.cancelPendingReset()
+        assertTrue(cancelCount > cancelsBeforeCancel)
         val countAfterCancel = fakeInput.injected.size
         staleRunnable2.run()
         assertEquals(countAfterCancel, fakeInput.injected.size)
