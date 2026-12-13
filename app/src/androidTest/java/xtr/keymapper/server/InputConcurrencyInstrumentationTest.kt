@@ -186,8 +186,12 @@ class InputConcurrencyInstrumentationTest {
             }
 
             start.countDown()
-            assertTrue(done.await(20, TimeUnit.SECONDS))
-            pool.shutdownNow()
+            try {
+                assertTrue(done.await(20, TimeUnit.SECONDS))
+            } finally {
+                pool.shutdownNow()
+                service.releaseWaylandEvents()
+            }
             failure.get()?.let { throw AssertionError("Concurrent InputService dispatch failed", it) }
 
             // Flush any delayed MouseAimHandler reset callbacks on main looper
@@ -201,6 +205,8 @@ class InputConcurrencyInstrumentationTest {
         } finally {
             instrumentation.runOnMainSync {
                 try {
+                    pool.shutdownNow()
+                    service.releaseWaylandEvents()
                     service.stop()
                     service.destroyUinputDev()
                 } finally {
