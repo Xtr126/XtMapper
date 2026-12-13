@@ -1,18 +1,24 @@
-name: PR Verification
+name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
-      - merge/upstream-dev-updates
-      - fix/**
+      - dev
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-verification-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -82,3 +88,48 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+
+  publish-nightly:
+    name: Publish nightly APK
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'Xtr126/XtMapper'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: xtmapper-debug-${{ github.sha }}
+          path: apk
+
+      - name: Rename debug APK
+        run: |
+          shopt -s nullglob
+          apks=(apk/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "Expected exactly 1 debug APK, found ${#apks[@]}" >&2
+            exit 1
+          fi
+          mv "${apks[0]}" apk/XtMapper-nightly-debug.apk
+
+      - name: Publish rolling nightly prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          notes="Automated debug build from \`dev\` commit ${GITHUB_SHA}."
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly apk/XtMapper-nightly-debug.apk --clobber
+            gh release edit nightly \
+              --title "Nightly" \
+              --notes "$notes" \
+              --target "$GITHUB_SHA" \
+              --prerelease
+          else
+            gh release create nightly apk/XtMapper-nightly-debug.apk \
+              --title "Nightly" \
+              --notes "$notes" \
+              --target "$GITHUB_SHA" \
+              --prerelease
+          fi
