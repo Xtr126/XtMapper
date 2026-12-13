@@ -172,8 +172,11 @@ class PointersStateTest {
         }
 
         start.countDown()
-        assertTrue(done.await(15, TimeUnit.SECONDS))
-        pool.shutdownNow()
+        try {
+            assertTrue(done.await(15, TimeUnit.SECONDS))
+        } finally {
+            pool.shutdownNow()
+        }
         failure.get()?.let { throw AssertionError("Unexpected concurrency failure", it) }
     }
 }
