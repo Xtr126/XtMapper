@@ -113,13 +113,13 @@ class Input internal constructor(
         }
     }
 
-    fun injectTouch(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float) {
+    fun injectTouch(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float): Boolean {
         synchronized(touchLock) {
-            injectTouchLocked(actionIn, pointerId, pressure, x, y)
+            return injectTouchLocked(actionIn, pointerId, pressure, x, y)
         }
     }
 
-    private fun injectTouchLocked(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float) {
+    private fun injectTouchLocked(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float): Boolean {
         var action = actionIn
         val now = uptimeClock()
         val id = pointerId.toLong()
@@ -128,10 +128,10 @@ class Input internal constructor(
         when (action) {
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_MOVE -> {
-                if (existingIndex == -1) return
+                if (existingIndex == -1) return false
             }
             MotionEvent.ACTION_HOVER_MOVE -> {
-                if (pointersState.hasActivePointers()) return
+                if (pointersState.hasActivePointers()) return false
             }
             MotionEvent.ACTION_DOWN -> {
                 if (existingIndex != -1) {
@@ -147,7 +147,7 @@ class Input internal constructor(
         }
         if (pointerIndex == -1) {
             XtLogger.error(RemoteService.TAG, "Too many pointers for touch event")
-            return
+            return false
         }
 
         val pointer = pointersState[pointerIndex]
@@ -168,9 +168,11 @@ class Input internal constructor(
             }
         } else {
             // secondary pointers must use ACTION_POINTER_* ORed with the pointerIndex
-            if (action == MotionEvent.ACTION_UP) {
-                action = MotionEvent.ACTION_POINTER_UP or
-                    (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP) {
+                if (action == MotionEvent.ACTION_UP) {
+                    action = MotionEvent.ACTION_POINTER_UP or
+                        (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+                }
             } else if (action == MotionEvent.ACTION_DOWN) {
                 action = MotionEvent.ACTION_POINTER_DOWN or
                     (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
@@ -187,6 +189,7 @@ class Input internal constructor(
             buttonState = 0,
             source = InputDevice.SOURCE_TOUCHSCREEN,
         )
+        return true
     }
 
     internal fun injectMouseClick(pointerId: Long, x: Float, y: Float, pressed: Boolean, actionButton: Int) {

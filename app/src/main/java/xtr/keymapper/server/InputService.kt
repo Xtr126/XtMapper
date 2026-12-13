@@ -97,12 +97,13 @@ class InputService @Throws(RemoteException::class) constructor(
         }
     }
 
-    override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
+    override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean {
         val target = touchJitter.wrapCoordinates(x, y, action, pointerId)
-        when (action) {
+        return when (action) {
             UP -> input.injectTouch(MotionEvent.ACTION_UP, pointerId, 0.0f, target.x, target.y)
             DOWN -> input.injectTouch(MotionEvent.ACTION_DOWN, pointerId, 1.0f, target.x, target.y)
             MOVE -> input.injectTouch(MotionEvent.ACTION_MOVE, pointerId, 0.0f, target.x, target.y)
+            else -> false
         }
     }
 

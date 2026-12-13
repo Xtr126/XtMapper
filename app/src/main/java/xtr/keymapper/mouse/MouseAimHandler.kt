@@ -81,13 +81,25 @@ class MouseAimHandler internal constructor(
         isResetting = true
         service.injectEvent(currentX, currentY, InputService.UP, pointerIdAim)
         val delayMs = service.keymapConfig.swipeDelayMs.toLong()
-        val resetAction = Runnable {
-            synchronized(stateLock) {
-                if (!active || resetGeneration != gen) return@Runnable
-                currentY = config.yCenter
-                currentX = config.xCenter
-                isResetting = false
-                service.injectEvent(currentX, currentY, InputService.DOWN, pointerIdAim)
+        val resetAction = object : Runnable {
+            override fun run() {
+                synchronized(stateLock) {
+                    if (!active || resetGeneration != gen) return
+                    currentY = config.yCenter
+                    currentX = config.xCenter
+                    val admitted = service.injectEvent(currentX, currentY, InputService.DOWN, pointerIdAim)
+                    if (admitted) {
+                        isResetting = false
+                    } else {
+                        isResetting = true
+                        val retryScheduler = scheduleDelayed
+                        if (retryScheduler != null) {
+                            retryScheduler(10L, this)
+                        } else {
+                            mHandler?.postDelayed(this, 10L)
+                        }
+                    }
+                }
             }
         }
         val customScheduler = scheduleDelayed
