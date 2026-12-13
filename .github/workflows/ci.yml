@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dev
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-docs:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'Xtr126/XtMapper'
+    uses: ./.github/workflows/build-docs.yml
+
+  verify:
+    name: Android build and host tests
+    needs: [build-docs]
+    if: always() && !cancelled() && (needs.build-docs.result == 'success' || needs.build-docs.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Host-side C++ lifecycle/scanner tests compile the production sources directly.
+      # Runs before the JDK/SDK setup so a native regression fails fast.
+      - name: Run host C++ tests
+        run: |
+          cmake -S app/src/hostTest/cpp -B build/hostTest -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/hostTest --parallel
+          ctest --test-dir build/hostTest --output-on-failure
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK and NDK
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;30.0.16248370'
+
+      - name: Run host Native diagnostics tests
+        run: |
+          cmake -S app/src/hostTest/nativeDiagnostics -B build/hostNativeDiagnostics -DCMAKE_BUILD_TYPE=Debug \
+            -DNDK_JNI_INCLUDE_DIR="$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+          cmake --build build/hostNativeDiagnostics --parallel
+          ctest --test-dir build/hostNativeDiagnostics --output-on-failure --timeout 10
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Download docs artifact
+        if: needs.build-docs.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: github-pages
+
+      - name: Move docs artifact to assets
+        if: needs.build-docs.result == 'success'
+        run: |
+          tar -xf github-pages/artifact.tar -C github-pages
+          rm github-pages/artifact.tar
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/XtMapper-docs
+          mv github-pages app/src/main/assets/XtMapper-docs
+
+      - name: Build and test
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Upload diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtmapper-reports-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtmapper-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-nightly:
+    name: Publish nightly APK
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'Xtr126/XtMapper'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: xtmapper-debug-${{ github.sha }}
+          path: apk
+
+      - name: Rename debug APK
+        run: |
+          shopt -s nullglob
+          apks=(apk/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "Expected exactly 1 debug APK, found ${#apks[@]}" >&2
+            exit 1
+          fi
+          mv "${apks[0]}" apk/XtMapper-nightly-debug.apk
+
+      - name: Publish rolling nightly prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh api "repos/${GH_REPO}/git/ref/tags/nightly" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/nightly" \
+              -f sha="$GITHUB_SHA" \
+              -F force=true
+          else
+            gh api -X POST "repos/${GH_REPO}/git/refs" \
+              -f ref="refs/tags/nightly" \
+              -f sha="$GITHUB_SHA"
+          fi
+
+          notes="Automated debug build from \`dev\` commit ${GITHUB_SHA}."
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly apk/XtMapper-nightly-debug.apk --clobber
+            gh release edit nightly \
+              --title "Nightly" \
+              --notes "$notes" \
+              --prerelease
+          else
+            gh release create nightly apk/XtMapper-nightly-debug.apk \
+              --title "Nightly" \
+              --notes "$notes" \
+              --prerelease
+          fi
