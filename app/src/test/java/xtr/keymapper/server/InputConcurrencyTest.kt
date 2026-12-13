@@ -96,6 +96,7 @@ class InputConcurrencyTest {
                     val newId = ids[actionIndex]
                     assertFalse("Duplicate pointer ID $newId on POINTER_DOWN at #$index", newId in activeLocalIds)
                     assertEquals(activeLocalIds.size + 1, event.pointerCount)
+                    assertEquals(activeLocalIds + newId, ids.toSet())
                     activeLocalIds.add(newId)
                 }
                 MotionEvent.ACTION_MOVE -> {
