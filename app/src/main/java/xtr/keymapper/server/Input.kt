@@ -347,6 +347,7 @@ class Input internal constructor(
                 coords = pointerCoords,
                 buttonState = buttons,
                 source = source,
+                actionButton = if (action == MotionEvent.ACTION_BUTTON_RELEASE) actionButton else null,
             )
         }
     }
