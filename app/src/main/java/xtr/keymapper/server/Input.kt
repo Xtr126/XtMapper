@@ -210,6 +210,7 @@ class Input internal constructor(
                 return
             }
 
+            val pointer = pointersState[pointerIndex]
             val source: Int
             val buttons: Int
             if (pointerId == MouseEventHandler.pointerId.toLong()) {
@@ -235,7 +236,6 @@ class Input internal constructor(
                 else -> MotionEvent.ACTION_UP
             }
 
-            val pointer = pointersState[pointerIndex]
             pointer.point = Point(x, y)
             pointer.pressure = pressure
             if (source == InputDevice.SOURCE_MOUSE) {

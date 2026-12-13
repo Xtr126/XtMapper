@@ -35,8 +35,9 @@ class MouseAimHandlerTest {
         override val mouseEventHandler: MouseEventHandler = MouseEventHandler(this)
         override val isKeyboardBlocked: Boolean = false
 
-        override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
+        override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean {
             injected.add(InjectedTouch(x, y, action, pointerId))
+            return true
         }
 
         override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {}

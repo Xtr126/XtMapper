@@ -206,10 +206,8 @@ class InputConcurrencyInstrumentationTest {
         } finally {
             instrumentation.runOnMainSync {
                 try {
-                    pool.shutdownNow()
                     service.releaseWaylandEvents()
                     service.stop()
-                    service.destroyUinputDev()
                 } finally {
                     Input.inputManager = previousManager
                     Input.injectInputEventMethod = previousMethod
@@ -318,9 +316,7 @@ class InputConcurrencyInstrumentationTest {
             instrumentation.runOnMainSync {
                 try {
                     overlayService?.stop()
-                    overlayService?.destroyUinputDev()
                     systemService?.stop()
-                    systemService?.destroyUinputDev()
                 } finally {
                     Input.inputManager = previousManager
                     Input.injectInputEventMethod = previousMethod
