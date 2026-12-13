@@ -255,8 +255,10 @@ object RemoteServiceHelper {
         }
 
         val challenge = SecureRandom().nextLong()
-        val expectedUid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Process.SHELL_UID else 2000
-        val authenticator = ShellServiceAuthenticator(challenge, expectedUid) {
+        val authenticator = ShellServiceAuthenticator(
+            challenge,
+            ShellServiceAuthenticator.PRIVILEGED_SHELL_UIDS,
+        ) {
             validateShellServiceBinderAsync(binder, requestId, expectedBackendGeneration, waydroid, onVerified)
         }
         val callback = object : IShellAuthenticationCallback.Stub() {

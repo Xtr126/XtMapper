@@ -26,5 +26,11 @@ add_executable(touchpad_scanner_host_tests
 )
 target_include_directories(touchpad_scanner_host_tests PRIVATE ${XTMAPPER_CPP})
 
+add_executable(touchpad_relative_host_tests
+  touchpad_relative_host_tests.cpp
+)
+target_include_directories(touchpad_relative_host_tests PRIVATE ${XTMAPPER_CPP})
+
 add_test(NAME touchpad_lifecycle_host_tests COMMAND touchpad_lifecycle_host_tests)
 add_test(NAME touchpad_scanner_host_tests COMMAND touchpad_scanner_host_tests)
+add_test(NAME touchpad_relative_host_tests COMMAND touchpad_relative_host_tests)

@@ -11,7 +11,62 @@ namespace touchpad {
 namespace {
 constexpr int kPollBackstopMs = 1000;
 constexpr int kMaxDrainPerWake = 128;
+constexpr int kMaxEagainRetries = 5;
+constexpr int kEagainPollMs = 2;
 constexpr auto kStopWait = std::chrono::milliseconds(5000);
+
+// Writes a single input_event to a non-blocking virtual uinput fd.
+// Returns true only when the full event was written.
+// Returns false on stop request, EAGAIN/EWOULDBLOCK retry exhaustion, or fatal
+// write errors (EPIPE, EBADF, ENODEV, EIO, 0-byte write, etc.), signalling that
+// the virtual device is dead (or stopping) and must stop receiving further writes.
+bool writeVirtualEvent(const std::function<ssize_t(int, const void*, size_t)>& writeFn,
+                       const std::function<bool()>& shouldStopFn,
+                       int fd, const input_event& ev) {
+	if (fd < 0 || !writeFn) return false;
+	const auto* ptr = reinterpret_cast<const uint8_t*>(&ev);
+	size_t remaining = sizeof(ev);
+	int eagainRetries = 0;
+
+	while (remaining > 0) {
+		if (shouldStopFn && shouldStopFn()) return false;
+		ssize_t w = writeFn(fd, ptr, remaining);
+		if (w > 0) {
+			const size_t written = static_cast<size_t>(w);
+			if (written > remaining) return false;
+			ptr += written;
+			remaining -= written;
+			eagainRetries = 0;
+			continue;
+		}
+		if (w == 0) {
+			return false;
+		}
+		const int err = errno;
+		if (err == EINTR) {
+			if (shouldStopFn && shouldStopFn()) return false;
+			continue;
+		}
+		if (err == EAGAIN || err == EWOULDBLOCK) {
+			if (shouldStopFn && shouldStopFn()) return false;
+			if (++eagainRetries > kMaxEagainRetries) {
+				return false;
+			}
+			pollfd pfd {fd, POLLOUT, 0};
+			int pr = ::poll(&pfd, 1, kEagainPollMs);
+			if (pr > 0 && (pfd.revents & (POLLERR | POLLHUP))) {
+				return false;
+			}
+			if ((pr < 0 && errno != EINTR) || (pr > 0 && (pfd.revents & POLLNVAL))) {
+				std::this_thread::yield();
+			}
+			continue;
+		}
+		// Fatal errors: EPIPE, EBADF, ENODEV, EIO, etc.
+		return false;
+	}
+	return true;
+}
 } // namespace
 
 TouchpadLifecycle::TouchpadLifecycle(OwnerOps ownerOps) : ownerOps_(std::move(ownerOps)) {}
@@ -51,13 +106,14 @@ void TouchpadLifecycle::workerLoop() {
 		int evdev;
 		int virt;
 		bool dead;
+		bool inSynDrop;
 	};
 	std::vector<Dev> local;
 	int wake;
 	{
 		std::lock_guard<std::mutex> lk(mu_);
 		local.reserve(devices_.size());
-		for (const auto& d : devices_) local.push_back({d.evdev, d.virt, false});
+		for (const auto& d : devices_) local.push_back({d.evdev, d.virt, false, false});
 		wake = wakeFd_;
 	}
 
@@ -106,14 +162,43 @@ void TouchpadLifecycle::workerLoop() {
 						readFailed = true;
 						break;
 					}
+					if (in.type == EV_SYN && in.code == SYN_DROPPED) {
+						dev->inSynDrop = true;
+					}
+					const bool finishedDrop = dev->inSynDrop && in.type == EV_SYN && in.code == SYN_REPORT;
 					std::vector<input_event> outs;
 					try {
 						outs = ops_.transform(static_cast<int>(index), in);
 					} catch (...) {
 						outs.clear();
 					}
-					for (const auto& out : outs)
-						::write(dev->virt, &out, sizeof(out));
+					const auto stopCheck = [this]() { return shouldStop(); };
+					if (finishedDrop) {
+						dev->inSynDrop = false;
+						if (ops_.resyncAfterDrop) {
+							std::vector<input_event> resyncEvents;
+							try {
+								resyncEvents = ops_.resyncAfterDrop(static_cast<int>(index), dev->evdev);
+							} catch (...) {
+								resyncEvents.clear();
+							}
+							for (const auto& rev : resyncEvents) {
+								if (!writeVirtualEvent(ops_.writeVirtual, stopCheck, dev->virt, rev)) {
+									dev->dead = true;
+									break;
+								}
+							}
+						}
+					}
+					if (!dev->dead) {
+						for (const auto& out : outs) {
+							if (!writeVirtualEvent(ops_.writeVirtual, stopCheck, dev->virt, out)) {
+								dev->dead = true;
+								break;
+							}
+						}
+					}
+					if (dev->dead) break;
 				}
 				if (readFailed) {
 					if (r == 0) dev->dead = true;
@@ -240,6 +325,10 @@ StartOutcome TouchpadLifecycle::start(void* owner, LifecycleOps ops) {
 			ops_.joinWorker = [this]() {
 				if (workerThread_.joinable()) workerThread_.join();
 				return true;
+			};
+		if (!ops_.writeVirtual)
+			ops_.writeVirtual = [](int fd, const void* buf, size_t len) {
+				return ::write(fd, buf, len);
 			};
 	} catch (...) {
 		lk.unlock();

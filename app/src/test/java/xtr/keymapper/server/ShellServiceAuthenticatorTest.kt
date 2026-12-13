@@ -27,4 +27,24 @@ class ShellServiceAuthenticatorTest {
         assertTrue(authenticator.isAuthenticated)
         assertEquals(1, acceptedCount)
     }
+
+    @Test
+    fun `privileged shell UIDs accept both shell and root once`() {
+        for (uid in listOf(ShellServiceAuthenticator.SHELL_UID, ShellServiceAuthenticator.ROOT_UID)) {
+            var acceptedCount = 0
+            val authenticator = ShellServiceAuthenticator(
+                expectedChallenge = 99L,
+                expectedUids = ShellServiceAuthenticator.PRIVILEGED_SHELL_UIDS,
+            ) {
+                acceptedCount++
+            }
+
+            assertFalse(authenticator.authenticate(callingUid = 10_123, challenge = 99L))
+            assertFalse(authenticator.authenticate(callingUid = uid, challenge = 98L))
+            assertTrue(authenticator.authenticate(callingUid = uid, challenge = 99L))
+            assertFalse(authenticator.authenticate(callingUid = uid, challenge = 99L))
+            assertTrue(authenticator.isAuthenticated)
+            assertEquals(1, acceptedCount)
+        }
+    }
 }

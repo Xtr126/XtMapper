@@ -7,11 +7,10 @@
 #include <memory>
 #include <utility>
 #include <sys/eventfd.h>
-#include <sys/ioctl.h>
-#include <linux/uinput.h>
 #include <unistd.h>
 
 #include "evdev_common.h"
+#include "touchpad_cleanup.h"
 #include "touchpad_lifecycle.h"
 
 namespace touchpad {
@@ -92,24 +91,13 @@ inline LifecycleOps withCommonOps(LifecycleOps ops) {
 		};
 	};
 	ops.createWake = []() { return eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); };
-	ops.closeWake = [](int fd) {
-		::close(fd);
-		return true;
-	};
+	ops.closeWake = [](int fd) { return closeWakeFd(fd); };
 	ops.writeWake = [](int fd) {
 		uint64_t one = 1;
 		return ::write(fd, &one, sizeof(one)) == static_cast<ssize_t>(sizeof(one));
 	};
-	ops.releaseDevice = [](int fd) {
-		::ioctl(fd, EVIOCGRAB, reinterpret_cast<void*>(0));
-		::close(fd);
-		return true;
-	};
-	ops.destroyVirtual = [](int fd) {
-		::ioctl(fd, UI_DEV_DESTROY);
-		::close(fd);
-		return true;
-	};
+	ops.releaseDevice = [](int fd) { return releaseEvdevDevice(fd); };
+	ops.destroyVirtual = [](int fd) { return destroyUinputVirtual(fd); };
 	return ops;
 }
 

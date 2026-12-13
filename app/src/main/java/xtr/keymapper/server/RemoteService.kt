@@ -110,8 +110,8 @@ class RemoteService @JvmOverloads constructor(
 
     override fun authenticateShellClient(callback: IShellAuthenticationCallback, challenge: Long) {
         enforceCaller()
-        if (Process.myUid() != Process.SHELL_UID) {
-            throw SecurityException("Only the shell process can authenticate this service Binder")
+        if (!ShellServiceAuthenticator.isPrivilegedUid(Process.myUid())) {
+            throw SecurityException("Only the shell or root process can authenticate this service Binder")
         }
         callback.onShellServiceAuthenticated(challenge)
     }
