@@ -21,8 +21,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  build-docs:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'Xtr126/XtMapper'
+    uses: ./.github/workflows/build-docs.yml
+
   verify:
     name: Android build and host tests
+    needs: [build-docs]
+    if: always() && !cancelled() && (needs.build-docs.result == 'success' || needs.build-docs.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -65,6 +71,22 @@ jobs:
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
+
+      - name: Download docs artifact
+        if: needs.build-docs.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: github-pages
+
+      - name: Move docs artifact to assets
+        if: needs.build-docs.result == 'success'
+        run: |
+          tar -xf github-pages/artifact.tar -C github-pages
+          rm github-pages/artifact.tar
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/XtMapper-docs
+          mv github-pages app/src/main/assets/XtMapper-docs
 
       - name: Build and test
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
@@ -117,19 +139,28 @@ jobs:
       - name: Publish rolling nightly prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          if gh api "repos/${GH_REPO}/git/ref/tags/nightly" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/nightly" \
+              -f sha="$GITHUB_SHA" \
+              -F force=true
+          else
+            gh api -X POST "repos/${GH_REPO}/git/refs" \
+              -f ref="refs/tags/nightly" \
+              -f sha="$GITHUB_SHA"
+          fi
+
           notes="Automated debug build from \`dev\` commit ${GITHUB_SHA}."
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly apk/XtMapper-nightly-debug.apk --clobber
             gh release edit nightly \
               --title "Nightly" \
               --notes "$notes" \
-              --target "$GITHUB_SHA" \
               --prerelease
           else
             gh release create nightly apk/XtMapper-nightly-debug.apk \
               --title "Nightly" \
               --notes "$notes" \
-              --target "$GITHUB_SHA" \
               --prerelease
           fi
