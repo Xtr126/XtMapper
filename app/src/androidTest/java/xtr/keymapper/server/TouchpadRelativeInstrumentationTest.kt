@@ -69,13 +69,24 @@ class TouchpadRelativeInstrumentationTest {
             assertEquals(expectedSecondStop, service.stopNativeTouchpad())
             assertEquals(TouchpadStopCodes.ALREADY_STOPPED, service.stopNativeTouchpad())
         } finally {
+            // Stop the directly started native session even if an assertion above failed
+            // or the stop returned INCOMPLETE; handle any retained cleanup outcome explicitly.
+            val cleanupStop = service.stopNativeTouchpad()
+            if (cleanupStop == TouchpadStopCodes.INCOMPLETE) {
+                System.err.println("Native touchpad cleanup remained INCOMPLETE")
+            }
             cleanupInputService(service)
+            assertTrue(
+                "Native touchpad cleanup left unexpected outcome: $cleanupStop",
+                cleanupStop != TouchpadStopCodes.NOT_OWNER,
+            )
         }
     }
 
     @Test
     fun inputServiceAndSessionRegistryRecoverCleanlyAcrossRelativeTouchpadSessions() {
-        val registry = TouchpadSessionRegistry(RealTouchpadNativeOps)
+        val recorder = RecordingTouchpadNativeOps()
+        val registry = TouchpadSessionRegistry(recorder)
         val firstService = createInputService(
             touchpadMode = KeymapConfig.TOUCHPAD_RELATIVE,
             isWaylandClient = false,
@@ -105,9 +116,28 @@ class TouchpadRelativeInstrumentationTest {
             assertEquals(TouchpadStopOutcome.STOPPED, registry.stop(firstService))
 
             // Stopping the first session must allow a subsequent InputService session to run.
+            recorder.events.clear()
             secondService.startTouchpad()
             secondService.stopTouchpad()
             assertEquals(TouchpadStopOutcome.STOPPED, registry.stop(secondService))
+
+            val acceptedStarts = setOf(
+                TouchpadStartCodes.STARTED,
+                TouchpadStartCodes.NO_DEVICE,
+                TouchpadStartCodes.SCAN_ERROR,
+                TouchpadStartCodes.ACCESS_ERROR,
+                TouchpadStartCodes.ACQUISITION_FAILED,
+            )
+            val startIndex = recorder.events.indexOfFirst { it.isStart && it.owner === secondService }
+            val stopIndex = recorder.events.indexOfFirst { !it.isStart && it.owner === secondService }
+            assertTrue("secondService never invoked native start: ${recorder.events}", startIndex >= 0)
+            assertTrue(
+                "Unexpected secondService start result: ${recorder.events[startIndex].result}",
+                recorder.events[startIndex].result in acceptedStarts,
+            )
+            if (recorder.events[startIndex].result == TouchpadStartCodes.STARTED) {
+                assertTrue("Native stop must follow start: ${recorder.events}", stopIndex > startIndex)
+            }
         } finally {
             cleanupInputService(secondService)
             cleanupInputService(firstService)
@@ -149,6 +179,18 @@ class TouchpadRelativeInstrumentationTest {
         } finally {
             cleanupInputService(service)
         }
+    }
+
+    private class RecordingTouchpadNativeOps : TouchpadNativeOps<InputService> {
+        data class Event(val isStart: Boolean, val owner: InputService, val result: Int)
+
+        val events = java.util.concurrent.CopyOnWriteArrayList<Event>()
+
+        override fun start(owner: InputService, mode: Int): Int =
+            RealTouchpadNativeOps.start(owner, mode).also { events += Event(true, owner, it) }
+
+        override fun stop(owner: InputService): Int =
+            RealTouchpadNativeOps.stop(owner).also { events += Event(false, owner, it) }
     }
 
     private fun createInputService(
