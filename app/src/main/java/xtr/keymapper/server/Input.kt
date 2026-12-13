@@ -44,6 +44,9 @@ class Input internal constructor(
     @Volatile
     private var lastTouchDown: Long = 0
 
+    @Volatile
+    private var pressedMouseButtons = 0
+
     private var mScrollThread: SmoothScrollThread? = null
 
     private fun initPointers() {
@@ -204,30 +207,38 @@ class Input internal constructor(
                 return
             }
 
-            val pressure = 1.0f
-            var action = when {
-                pressed && existingIndex != -1 -> MotionEvent.ACTION_MOVE
-                pressed -> MotionEvent.ACTION_DOWN
-                else -> MotionEvent.ACTION_UP
-            }
-            var buttons = if (pressed) actionButton else 0
-
-            val pointer = pointersState[pointerIndex]
-            pointer.point = Point(x, y)
-            pointer.pressure = pressure
-
             val source: Int
+            val buttons: Int
             if (pointerId == MouseEventHandler.pointerId.toLong()) {
                 // real mouse event, or event incompatible with a finger
                 pointer.toolType = MotionEvent.TOOL_TYPE_MOUSE
                 source = InputDevice.SOURCE_MOUSE
-                pointer.isUp = buttons == 0
+                if (pressed) {
+                    pressedMouseButtons = pressedMouseButtons or actionButton
+                } else {
+                    pressedMouseButtons = pressedMouseButtons and actionButton.inv()
+                }
+                buttons = pressedMouseButtons
             } else {
                 // POINTER_ID_GENERIC_FINGER, POINTER_ID_VIRTUAL_FINGER or real touch from device
-                pointer.toolType = MotionEvent.TOOL_TYPE_FINGER
                 source = InputDevice.SOURCE_TOUCHSCREEN
-                // Buttons must not be set for touch events
                 buttons = 0
+            }
+
+            val pressure = 1.0f
+            var action = when {
+                source == InputDevice.SOURCE_MOUSE && pressed && existingIndex != -1 -> MotionEvent.ACTION_BUTTON_PRESS
+                pressed -> MotionEvent.ACTION_DOWN
+                else -> MotionEvent.ACTION_UP
+            }
+
+            val pointer = pointersState[pointerIndex]
+            pointer.point = Point(x, y)
+            pointer.pressure = pressure
+            if (source == InputDevice.SOURCE_MOUSE) {
+                pointer.isUp = pressedMouseButtons == 0
+            } else {
+                pointer.toolType = MotionEvent.TOOL_TYPE_FINGER
                 pointer.isUp = action == MotionEvent.ACTION_UP
             }
 
@@ -265,6 +276,21 @@ class Input internal constructor(
                         buttonState = buttons,
                         source = source,
                     )
+                    dispatchMotionEvent(
+                        downTime = lastTouchDown,
+                        eventTime = now,
+                        action = MotionEvent.ACTION_BUTTON_PRESS,
+                        pointerCount = count,
+                        props = pointerProperties,
+                        coords = pointerCoords,
+                        buttonState = buttons,
+                        source = source,
+                        actionButton = actionButton,
+                    )
+                    return
+                }
+
+                if (pressed && existingIndex != -1) {
                     dispatchMotionEvent(
                         downTime = lastTouchDown,
                         eventTime = now,
