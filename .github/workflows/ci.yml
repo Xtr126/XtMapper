@@ -151,7 +151,14 @@ jobs:
               -f sha="$GITHUB_SHA"
           fi
 
+          generated_notes="$(gh api "repos/${GH_REPO}/releases/generate-notes" \
+            -f tag_name="nightly" \
+            -f target_commitish="$GITHUB_SHA" \
+            --jq '.body' || true)"
           notes="Automated debug build from \`dev\` commit ${GITHUB_SHA}."
+          if [ -n "$generated_notes" ]; then
+            notes="${notes}"$'\n\n'"${generated_notes}"
+          fi
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly apk/XtMapper-nightly-debug.apk --clobber
             gh release edit nightly \
