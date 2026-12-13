@@ -40,6 +40,7 @@ import xtr.keymapper.editor.ShowKeymapService
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfile
 import xtr.keymapper.keymap.KeymapProfiles
+import xtr.keymapper.log.XtLogger
 import xtr.keymapper.profiles.ProfileSelector
 import xtr.keymapper.server.RemoteServiceHelper
 import xtr.keymapper.service.KeymapperTileService
@@ -533,10 +534,12 @@ class TouchPointer : Service() {
                 if (!isRunning || activeInstance !== this@TouchPointer || cursorView != null) {
                     return@post
                 }
-                val wm = mWindowManager ?: displayContext.getSystemService(WindowManager::class.java)
+                val overlayContext = displayContext
+                val wm = overlayContext.getSystemService(WindowManager::class.java) ?: mWindowManager
                     ?: return@post
+                mWindowManager = wm
                 val view = CursorBinding.inflate(
-                    LayoutInflater.from(ContextThemeWrapper(displayContext, R.style.Theme_XtMapper))
+                    LayoutInflater.from(ContextThemeWrapper(overlayContext, R.style.Theme_XtMapper))
                 ).root
                 view.setTag(R.id.tag_pointer_cursor_overlay, true)
                 val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -550,8 +553,10 @@ class TouchPointer : Service() {
                     wm.addView(view, params)
                     cursorView = view
                     Log.i("TouchPointer", "Attached client cursor overlay")
+                    XtLogger.info("TouchPointer", "Attached client cursor overlay")
                 } catch (e: RuntimeException) {
                     Log.w("TouchPointer", "Failed to attach client cursor overlay", e)
+                    XtLogger.warn("TouchPointer", "Failed to attach client cursor overlay", e)
                 }
             }
         }

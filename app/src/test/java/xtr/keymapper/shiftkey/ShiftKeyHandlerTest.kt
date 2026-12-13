@@ -29,8 +29,9 @@ class ShiftKeyHandlerTest {
     private class MockInputInterface : IInputInterface {
         val events = mutableListOf<RecordedEvent>()
 
-        override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
+        override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean {
             events.add(RecordedEvent(x, y, action, pointerId))
+            return true
         }
 
         override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {}
@@ -375,9 +376,10 @@ class ShiftKeyHandlerTest {
         val touchJitter = TouchJitter(isEnabled = true, spread = 25f)
         val capturedEvents = mutableListOf<RecordedEvent>()
         val jitteredService = object : IInputInterface {
-            override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
+            override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean {
                 val wrapped = touchJitter.wrapCoordinates(x, y, action, pointerId)
                 capturedEvents.add(RecordedEvent(wrapped.x, wrapped.y, action, pointerId))
+                return true
             }
 
             override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {}
