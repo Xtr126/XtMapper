@@ -454,6 +454,14 @@ class InputService @Throws(RemoteException::class) constructor(
     }
 
     companion object {
+        init {
+            try {
+                System.loadLibrary("c++_shared")
+                System.loadLibrary("mouse_cursor")
+            } catch (_: UnsatisfiedLinkError) {
+            }
+        }
+
         const val UP = 0
         const val DOWN = 1
         const val MOVE = 2
