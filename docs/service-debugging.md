@@ -50,6 +50,20 @@ reproducing it:
 adb logcat -b main -b system -b crash -d -v threadtime > xtmapper-full.log
 ```
 
+### Emulator & reinstall caveats
+
+- **`EACCES` overwriting `xtMapper.sh` after reinstall**: When uninstalling and
+  reinstalling changes the app's Linux UID, Android's esdfs/FUSE dcache can keep
+  a stale dentry for `/sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh`.
+  If `MainActivity` logs `FileNotFoundException: ... open failed: EACCES`, remove
+  the path and drop caches (`adb shell 'rm -f /sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh && sync && echo 2 > /proc/sys/vm/drop_caches'`),
+  then relaunch the app.
+- **`uid=0` vs `uid=2000` for `xtMapper.sh`**: Both `uid=2000` (shell) and
+  `uid=0` (root `adbd` / `su`) pass non-Wayland Binder authentication and
+  Android 14+ launch verification. On emulators where `uid=2000` can read
+  `/dev/input/event*` but lacks write access to `/dev/uinput`, run `xtMapper.sh`
+  under `adb root` (`uid=0`) rather than `adb unroot`.
+
 ## Follow startup in stages
 
 1. **Shell process launches the app.** Look for `shell startup` with

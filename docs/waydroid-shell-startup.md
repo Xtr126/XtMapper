@@ -8,8 +8,9 @@ The marker is an Intent extra, not proof of the caller's identity. On Android 14
 (API 34) and newer the shell process attaches an `ActivityOptions` bundle with
 `setShareIdentityEnabled(true)` to its `startActivityAsUser` request, so
 `MainActivity` can read `getLaunchedFromUid()` and accept the launch as
-authenticated only when it equals the shell UID. An authenticated launch starts
-the `Default` profile automatically when that profile exists. It does not
+authenticated when it equals the shell UID (`2000`) or root UID (`0`). An
+authenticated launch starts the `Default` profile automatically when that
+profile exists. It does not
 persist a new last-selected profile, so the next manual launch still restores
 the user's choice, and it never changes the saved Shizuku-to-Root mode.
 
@@ -20,8 +21,10 @@ access is missing, the launch simply falls back to the normal manual flow.
 On Android 13 and older, Android does not expose the launching UID for this
 activity launch. MainActivity therefore checks a challenge callback from the
 supplied service Binder and accepts it only when Binder reports that the callback
-came from UID 2000 (the shell process). An arbitrary Binder or the caller-controlled
-`data=shell` extra is not accepted as proof of identity.
+came from UID 2000 (shell) or UID 0 (root). Native Wayland capture
+(`--native-wayland-fd`) remains restricted to UID 2000 because `wayland_launcher`
+drops privileges to `ShellUid` before exec. An arbitrary Binder or the
+caller-controlled `data=shell` extra is not accepted as proof of identity.
 
 A verified Binder lets the user start mapping through the shell service without
 granting root access to the app. These older versions still use manual startup:
