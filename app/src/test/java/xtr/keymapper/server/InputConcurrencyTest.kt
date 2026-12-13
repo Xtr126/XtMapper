@@ -300,10 +300,13 @@ class InputConcurrencyTest {
         }
 
         start.countDown()
-        assertTrue(done.await(20, TimeUnit.SECONDS))
-        pool.shutdownNow()
-        input.cancelScroll()
-        input.cancelTouches()
+        try {
+            assertTrue(done.await(20, TimeUnit.SECONDS))
+        } finally {
+            pool.shutdownNow()
+            input.cancelScroll()
+            input.cancelTouches()
+        }
         assertTrue(input.noPointersDown())
         failure.get()?.let { throw AssertionError("Unexpected concurrency error", it) }
 
