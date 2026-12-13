@@ -19,7 +19,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.Process
 import android.os.RemoteException
 import android.provider.Settings
 import android.widget.Toast
@@ -50,6 +49,7 @@ import xtr.keymapper.profiles.ProfileMigrationDialog
 import xtr.keymapper.profiles.ProfilesApps
 import xtr.keymapper.ui.DialogWindowMode
 import xtr.keymapper.server.RemoteServiceHelper
+import xtr.keymapper.server.ShellServiceAuthenticator
 import java.util.concurrent.atomic.AtomicBoolean
 import java.io.IOException
 
@@ -298,10 +298,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** True only when Android itself reports a shell launch; Intent extras are not evidence. */
+    /** True only when Android itself reports a shell or root launch; Intent extras are not evidence. */
     private fun isAuthenticatedShellLaunch(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            launchedFromUid == Process.SHELL_UID
+            ShellServiceAuthenticator.isPrivilegedUid(launchedFromUid)
 
     private fun startPointer(
         displayId: Int?,
