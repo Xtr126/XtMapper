@@ -457,20 +457,37 @@ void testReleaseDeviceFailureRetainsThenRetryCompletes() {
 	CHECK(isClosed(f.device.r));
 }
 
-void testDestroyVirtualFailureRetainsThenRetryCompletes() {
+void testDestroyVirtualCloseEioCompletesWithoutRetry() {
 	Fixture f;
-	bool failClose = true;
+	int closeCalls = 0;
 	CleanupSyscallOps cleanupOps;
 	cleanupOps.ioctlFn = [](int, unsigned long, void*) { return 0; };
 	cleanupOps.closeFn = [&](int fd) {
-		if (failClose) {
-			errno = EIO;
-			return -1;
-		}
-		return ::close(fd);
+		closeCalls++;
+		::close(fd);
+		errno = EIO;
+		return -1;
 	};
 	f.ops.destroyVirtual = [&](int fd) {
 		return destroyUinputVirtual(fd, cleanupOps);
+	};
+	TouchpadLifecycle life(ownerOps());
+	CHECK(life.start(f.owner, f.ops) == StartOutcome::STARTED);
+	CHECK(life.stop(f.owner) == StopOutcome::COMPLETED);
+	CHECK_EQ(releasesOf(f.owner), 1);
+	CHECK(isClosed(f.virt.w));
+	CHECK_EQ(closeCalls, 1);
+
+	CHECK(life.stop(f.owner) == StopOutcome::ALREADY_STOPPED);
+	CHECK_EQ(closeCalls, 1);
+}
+
+void testDestroyVirtualCallbackFailureRetainsThenRetryCompletes() {
+	Fixture f;
+	bool failDestroy = true;
+	f.ops.destroyVirtual = [&](int fd) {
+		if (failDestroy) return false;
+		return ::close(fd) == 0;
 	};
 	TouchpadLifecycle life(ownerOps());
 	CHECK(life.start(f.owner, f.ops) == StartOutcome::STARTED);
@@ -478,7 +495,7 @@ void testDestroyVirtualFailureRetainsThenRetryCompletes() {
 	CHECK_EQ(releasesOf(f.owner), 0);
 	CHECK(!isClosed(f.virt.w));
 
-	failClose = false;
+	failDestroy = false;
 	CHECK(life.stop(f.owner) == StopOutcome::COMPLETED);
 	CHECK_EQ(releasesOf(f.owner), 1);
 	CHECK(isClosed(f.virt.w));
@@ -841,10 +858,10 @@ void testCloseWakeFdSemantics() {
 	CHECK(closeWakeFd(10, ops));
 	CHECK_EQ(closeCalls, 1);
 
-	// Real failure (EIO) -> returns false.
+	// EIO on close() still releases the descriptor -> returns true (no retry).
 	closeCalls = 0;
 	errToReturn = EIO;
-	CHECK(!closeWakeFd(10, ops));
+	CHECK(closeWakeFd(10, ops));
 	CHECK_EQ(closeCalls, 1);
 }
 
@@ -896,14 +913,14 @@ void testReleaseEvdevDeviceSemantics() {
 	CHECK_EQ(ioctlCalls, 1);
 	CHECK_EQ(closeCalls, 0);
 
-	// ioctl succeeds, close fails with EIO -> returns false.
+	// ioctl succeeds, close fails with EIO -> descriptor is released -> returns true.
 	ops.ioctlFn = [&](int, unsigned long, void*) { return 0; };
 	ops.closeFn = [&](int) {
 		closeCalls++;
 		errno = EIO;
 		return -1;
 	};
-	CHECK(!releaseEvdevDevice(12, ops));
+	CHECK(releaseEvdevDevice(12, ops));
 	CHECK_EQ(closeCalls, 1);
 }
 
@@ -947,7 +964,7 @@ void testDestroyUinputVirtualSemantics() {
 	CHECK_EQ(ioctlCalls, 1);
 	CHECK_EQ(closeCalls, 1);
 
-	// UI_DEV_DESTROY fails with EIO AND close(fd) fails with EIO -> returns false.
+	// UI_DEV_DESTROY fails with EIO AND close(fd) fails with EIO -> fd is released -> returns true.
 	ioctlCalls = 0;
 	closeCalls = 0;
 	ops.closeFn = [&](int) {
@@ -955,11 +972,11 @@ void testDestroyUinputVirtualSemantics() {
 		errno = EIO;
 		return -1;
 	};
-	CHECK(!destroyUinputVirtual(15, ops));
+	CHECK(destroyUinputVirtual(15, ops));
 	CHECK_EQ(ioctlCalls, 1);
 	CHECK_EQ(closeCalls, 1);
 
-	// UI_DEV_DESTROY succeeds, close fails with EIO -> returns false.
+	// UI_DEV_DESTROY succeeds, close fails with EIO -> fd is released -> returns true.
 	closeCalls = 0;
 	ops.ioctlFn = [&](int, unsigned long, void*) { return 0; };
 	ops.closeFn = [&](int) {
@@ -967,7 +984,7 @@ void testDestroyUinputVirtualSemantics() {
 		errno = EIO;
 		return -1;
 	};
-	CHECK(!destroyUinputVirtual(15, ops));
+	CHECK(destroyUinputVirtual(15, ops));
 	CHECK_EQ(closeCalls, 1);
 
 	// EBADF / ENODEV on destroy + EBADF on close -> returns true.
@@ -1092,7 +1109,8 @@ int main() {
 	testStartIncompleteRetainsOwnerAndBlocksNewRuns();
 	testJoinFailureRetainsThenRetryCompletes();
 	testReleaseDeviceFailureRetainsThenRetryCompletes();
-	testDestroyVirtualFailureRetainsThenRetryCompletes();
+	testDestroyVirtualCloseEioCompletesWithoutRetry();
+	testDestroyVirtualCallbackFailureRetainsThenRetryCompletes();
 	testCloseWakeFailureRetainsThenRetryCompletes();
 	testStopWakeWriteFailureStillCompletes();
 	testWorkerExitsWhenAllDevicesDie();

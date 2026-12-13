@@ -19,22 +19,40 @@ struct CleanupSyscallOps {
 	std::function<int(int fd)> closeFn = [](int fd) { return ::close(fd); };
 };
 
+namespace detail {
+
+// Closes fd once and returns true whenever closeFn is available.
+// On Linux, close() always releases the file descriptor even when it returns -1
+// with errno == EINTR or EIO (and EBADF means it is already closed); retrying
+// close() risks closing an fd concurrently reused by another thread. Unexpected
+// close errors (other than EINTR/EBADF) are logged to stderr separately.
+inline bool closeReleasedFd(int fd, const char* label, const CleanupSyscallOps& ops) {
+	if (!ops.closeFn) return false;
+	if (ops.closeFn(fd) != 0) {
+		const int closeErr = errno;
+		if (closeErr != EINTR && closeErr != EBADF) {
+			std::fprintf(stderr, "%s close failed for fd %d: %s (%d)\n",
+			             label, fd, std::strerror(closeErr), closeErr);
+		}
+	}
+	return true;
+}
+
+} // namespace detail
+
 // Closes a wake eventfd/pipe.
-// On Linux, close() always closes the file descriptor even when it returns -1
-// with errno == EINTR; retrying close() on EINTR risks closing an fd that was
-// concurrently reused by another thread. EBADF means the fd is already closed.
+// Always returns true once closeFn is invoked, including on EINTR/EBADF/EIO,
+// because the descriptor is released and must not be retried.
 inline bool closeWakeFd(int fd, const CleanupSyscallOps& ops = {}) {
 	if (fd < 0) return true;
-	if (!ops.closeFn) return false;
-	if (ops.closeFn(fd) == 0) return true;
-	const int err = errno;
-	return err == EINTR || err == EBADF;
+	return detail::closeReleasedFd(fd, "wake", ops);
 }
 
 // Ungrabs an evdev device (EVIOCGRAB = 0) and closes its file descriptor.
 // Retries ioctl on EINTR. Treats ENODEV/EBADF on ungrab as already gone,
-// still closing the fd. Returns false on genuine ungrab or close failures
-// so lifecycle cleanup can retry.
+// still closing the fd. Returns false on genuine ungrab failures (before
+// close) so lifecycle cleanup can retry; once closeFn is invoked, returns true
+// (including on EIO) so the released descriptor is never retried.
 inline bool releaseEvdevDevice(int fd, const CleanupSyscallOps& ops = {}) {
 	if (fd < 0) return true;
 	if (!ops.ioctlFn || !ops.closeFn) return false;
@@ -51,18 +69,15 @@ inline bool releaseEvdevDevice(int fd, const CleanupSyscallOps& ops = {}) {
 		}
 	}
 
-	if (ops.closeFn(fd) == 0) return true;
-	const int closeErr = errno;
-	return closeErr == EINTR || closeErr == EBADF;
+	return detail::closeReleasedFd(fd, "evdev", ops);
 }
 
 // Destroys a uinput virtual device (UI_DEV_DESTROY) and closes its fd.
 // Retries ioctl on EINTR. Always attempts close(fd) even if UI_DEV_DESTROY
 // fails so the file descriptor is not leaked. Logs unexpected UI_DEV_DESTROY
-// failures (other than ENODEV/EBADF/EINTR) to stderr, and returns closeOk
-// so cleanupResources() never retains an already-closed fd for retry on a
-// potentially reused fd number. Returns false if close(fd) fails with a real
-// error (excluding Linux close EINTR or already-closed EBADF).
+// and close() failures to stderr, and returns true once closeFn is invoked
+// (including on EIO) so cleanupResources() never retains a released fd for
+// retry on a potentially reused fd number.
 inline bool destroyUinputVirtual(int fd, const CleanupSyscallOps& ops = {}) {
 	if (fd < 0) return true;
 	if (!ops.ioctlFn || !ops.closeFn) return false;
@@ -80,13 +95,7 @@ inline bool destroyUinputVirtual(int fd, const CleanupSyscallOps& ops = {}) {
 		}
 	}
 
-	bool closeOk = (ops.closeFn(fd) == 0);
-	if (!closeOk) {
-		const int closeErr = errno;
-		closeOk = (closeErr == EINTR || closeErr == EBADF);
-	}
-
-	return closeOk;
+	return detail::closeReleasedFd(fd, "uinput", ops);
 }
 
 } // namespace touchpad
