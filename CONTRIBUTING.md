@@ -10,8 +10,8 @@ Contributions are welcome. Please open a pull request with a clear description o
 
 Please split large changes into smaller, focused pull requests where possible.
 
-Follow the [development guide](docs/development.md) and report the checks you ran
-using the [validation guide](docs/validation.md). Open and future PRs should add
+Follow the [development guide](https://xtr126.github.io/XtMapper-docs/developer/development/) and report the checks you ran
+using the [validation guide](https://xtr126.github.io/XtMapper-docs/developer/validation/). Open and future PRs should add
 Android instrumentation tests when the changed behavior depends on Android
 runtime integration. Generated code requires human review before merge.
 

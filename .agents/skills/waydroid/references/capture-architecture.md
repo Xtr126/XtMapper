@@ -16,7 +16,7 @@ from XtMapper's Android cursor/editor overlays. A mapped transparent overlay
 still accepts input. Hiding unmaps the surface.
 
 The Waydroid launcher enables capture in debug and release builds. The
-[Wayland capture diagnostics](waydroid-capture-diagnostics.md)
+[Wayland capture diagnostics](../SKILL.md)
 check compositor connection, focus, and placement independently of input mapping.
 
 ## Waydroid mode and Cage compatibility
@@ -170,7 +170,7 @@ app UID is not assumed to have equivalent access. Inspect
 `persist.waydroid.fake_touch` as in the existing shell warning; establish the
 same baseline with fake touch disabled before interpreting input failures.
 
-Use the SDK and NDK versions in the [build guide](../BUILDING.md) and the
+Use the SDK and NDK versions in the [build guide](../../../../BUILDING.md) and the
 daemon JVM requested by Gradle. Keep local signing credentials out of commits.
 
 ## Native build approach
@@ -179,7 +179,7 @@ The APK links Wayland 1.24.0 and libffi 3.4.6 statically into
 `libxtmapper_wayland.so`. ndk-build compiles the client sources from upstream
 Git submodules for each supported Android ABI. The checked-in client bindings
 come from the Wayland 1.24.0 core XML and wayland-protocols 1.50. See the
-[dependency guide](../app/src/main/cpp/third-party/README.md) for the pins,
+[dependency guide](../../../../app/src/main/cpp/third-party/README.md) for the pins,
 licenses, and regeneration instructions.
 
 The launcher opens the socket and passes the connected descriptor to the
@@ -403,7 +403,7 @@ Cover every binding category and shortcut, plus modifier/layout changes between
 press and release with no stuck input. Repeat the AZERTY scenario on a device
 with an existing Cage profile and the native backend before claiming compatibility.
 Run Kotlin compilation, native-inclusive `assembleDebug`, and relevant JVM
-tests per [BUILDING.md](../BUILDING.md). Kotlin compilation alone is insufficient.
+tests per [BUILDING.md](../../../../BUILDING.md). Kotlin compilation alone is insufficient.
 
 Device acceptance must verify detection without Cage, manual enablement when
 detection fails, switching back to Root/Shizuku and selection persistence after restart.
@@ -424,8 +424,8 @@ protocols, denied socket access, scale/resize/multiple monitors, rapid show/hide
 editor pause/resume, disabled Default, profile switching, Binder death and
 shutdown with no stuck input or leaked FDs/threads. Check the host cursor and
 Android cursor modes for duplicate movement. Capture both app and server logs
-using [service-debugging.md](service-debugging.md), logging transitions and
+using [service-debugging](../../service-debugging/SKILL.md), logging transitions and
 capabilities rather than high-frequency events.
 
-See the [diagnostic results](waydroid-capture-diagnostics.md#observed-results) for the
+See the [diagnostic results](https://xtr126.github.io/XtMapper-docs/waydroid/capture-diagnostics/#observed-results) for the
 current gate status and remaining device checks.

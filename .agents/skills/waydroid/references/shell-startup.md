@@ -42,4 +42,4 @@ defaults to enabled when it has not been saved. When auto profiling is enabled
 to its designated profile; that observer does not launch the app.
 
 For logcat capture commands and startup/input checkpoints, see
-[Debugging startup and mouse input](input-debugging.md).
+[Debugging startup and mouse input](../../service-debugging/SKILL.md).
