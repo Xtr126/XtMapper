@@ -10,8 +10,8 @@ Contributions are welcome. Please open a pull request with a clear description o
 
 Please split large changes into smaller, focused pull requests where possible.
 
-Follow the [development guide](https://xtr126.github.io/XtMapper-docs/developer/development/) and report the checks you ran
-using the [build-and-validate checklist](.agents/skills/build-and-validate/SKILL.md). Open and future PRs should add
+Follow [BUILDING.md](BUILDING.md) and the [build-and-validate checklist](.agents/skills/build-and-validate/SKILL.md)
+to build, test, and report the checks you ran. Open and future PRs should add
 Android instrumentation tests when the changed behavior depends on Android
 runtime integration. Generated code requires human review before merge.
 
