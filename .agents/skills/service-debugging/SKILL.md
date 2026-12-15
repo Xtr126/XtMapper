@@ -45,7 +45,7 @@ adb logcat -b main -b system -b crash -d -v threadtime > xtmapper-full.log
 
 - **`EACCES` overwriting `xtMapper.sh` after reinstall**: Stale esdfs/FUSE dentry after UID change.
   - With a root `adbd` shell (`adb root`): `adb shell '[ -w /proc/sys/vm/drop_caches ] && rm -f /sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh && sync && echo 2 > /proc/sys/vm/drop_caches'`, then relaunch the app.
-  - When `adbd` runs as UID 2000 but root is available via `su`: `adb shell su -c '[ -w /proc/sys/vm/drop_caches ] && rm -f /sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh && sync && echo 2 > /proc/sys/vm/drop_caches'`, then relaunch the app.
+  - When `adbd` runs as UID 2000 but root is available via `su`: `adb shell "su -c '[ -w /proc/sys/vm/drop_caches ] && rm -f /sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh && sync && echo 2 > /proc/sys/vm/drop_caches'"`, then relaunch the app.
   - Without root: `adb reboot`, then relaunch XtMapper to regenerate `xtMapper.sh`.
 - **`uid=0` vs `uid=2000`**: Both pass non-Wayland Binder authentication and Android 14+ launch checks. On emulators where `uid=2000` cannot write `/dev/uinput`, run `xtMapper.sh` under `adb root` (`uid=0`) rather than `adb unroot`.
 

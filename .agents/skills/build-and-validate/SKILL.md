@@ -52,6 +52,6 @@ For timing or startup failures, use the `service-debugging` skill to capture bot
 
 ## Coverage & PR reporting requirements
 
-- Add instrumentation tests when behavior depends on Android framework integration (Binder lifecycle, permissions, overlay/editor interactions, JNI event delivery). Put pure parsing and state transitions in JVM or host native tests.
-- Report exact commands and results in the PR. For device runs, include Android version, device or Waydroid configuration, startup mode, and exercised scenarios. Explicitly identify blocked or unverified scenarios. APK compilation alone does not verify device execution.
+- Add instrumentation tests when behavior depends on Android framework integration (Binder lifecycle, permissions, overlay/editor interactions, JNI event delivery). Put pure parsing and state transitions in JVM or host native tests. For scenarios requiring specific hardware or privileges, run the relevant checks on a matching device and record the manual steps alongside the automated coverage.
+- Report exact commands and results in the PR. For device runs, include Android version, device or Waydroid configuration, startup mode, exercised scenarios, and manual steps alongside automated coverage where hardware or privileges are required. Explicitly identify blocked or unverified scenarios. APK compilation alone does not verify device execution.
 - A human reviewer must inspect generated code and its validation before merge, focusing on permission/process boundaries, error/teardown paths, and effects on existing mappings.
