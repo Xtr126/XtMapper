@@ -14,9 +14,10 @@ description: Persistent file logging (XtLogger), opt-in shared log coordinator p
 
 ## Crash-reporting boundary (`XtCrash`)
 
-- **Separation of responsibilities**:
+- **Target design (not an existing integration in `XtMapper`)**:
   - `XtCrash` prepares the canonical crash report, constructs destination URLs (GitHub/GitLab issue URLs, email, custom), and exposes the prepared report and URL through its public contract.
-  - `XtMapper` handles application logging (`XtLogger`) and session metadata (`Environment.name`), receives the prepared report and URL from `XtCrash`, and preserves normal Android reporting fallbacks. `XtMapper` must **never** reconstruct destination URLs itself.
+  - `XtMapper` handles application logging (`XtLogger`) and session metadata (`Environment.name`), would receive the prepared report and URL from `XtCrash`, and must retain its existing Android reporting fallbacks. `XtMapper` must **never** reconstruct destination URLs itself.
+  - Before integrating, contributors must verify that the selected `XtCrash` artifact version supports the required routing and report-action APIs.
 - **Report-action handler constraints**:
   - Runs in the separate `:xtcrash_error` process: use class-based / `Serializable` configuration only—never a live object, lambda, or singleton from the main app process.
   - Results must distinguish: durably accepted / not handled / definite failure before acceptance / uncertain (acceptance may already have occurred). Never trigger automatic duplicate reporting on an uncertain handoff.

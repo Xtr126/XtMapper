@@ -44,14 +44,15 @@ adb logcat -b main -b system -b crash -d -v threadtime > xtmapper-full.log
 ### Emulator & reinstall caveats
 
 - **`EACCES` overwriting `xtMapper.sh` after reinstall**: Stale esdfs/FUSE dentry after UID change.
-  - With root (`adb root`/`su`): `adb shell '[ -w /proc/sys/vm/drop_caches ] && rm -f /sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh && sync && echo 2 > /proc/sys/vm/drop_caches'`, then relaunch the app.
+  - With a root `adbd` shell (`adb root`): `adb shell '[ -w /proc/sys/vm/drop_caches ] && rm -f /sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh && sync && echo 2 > /proc/sys/vm/drop_caches'`, then relaunch the app.
+  - When `adbd` runs as UID 2000 but root is available via `su`: `adb shell su -c '[ -w /proc/sys/vm/drop_caches ] && rm -f /sdcard/Android/data/xtr.keymapper.debug/files/xtMapper.sh && sync && echo 2 > /proc/sys/vm/drop_caches'`, then relaunch the app.
   - Without root: `adb reboot`, then relaunch XtMapper to regenerate `xtMapper.sh`.
 - **`uid=0` vs `uid=2000`**: Both pass non-Wayland Binder authentication and Android 14+ launch checks. On emulators where `uid=2000` cannot write `/dev/uinput`, run `xtMapper.sh` under `adb root` (`uid=0`) rather than `adb unroot`.
 
 ## 2. Follow startup in stages
 
 1. **Shell launches app**: `shell startup` with `autoLaunch=true`, Binder delivery, activity launch result.
-2. **App receives Binder**: `MainActivity.onCreate` with `shellMarker=true binderPresent=true`, then `setShellServiceBinder` with `alive=true`.
+2. **App receives Binder**: `MainActivity.onCreate` logs Binder receipt (`shellMarker=true binderPresent=true`), then hands the Binder to `RemoteServiceHelper.setAuthenticatedShellServiceBinder` (when Android exposes a verified launching UID) or `RemoteServiceHelper.authenticateShellServiceBinder` (challenge callback path) before validating and caching it.
 3. **Profile activation**: Check `connectRemoteService`, callback, and `disabled`. `profile disabled; startServer skipped` means no input service is created (enable via card menu). Shell init selects `Default` (see `waydroid` skill `references/shell-startup.md`).
 4. **Server receives startup**: `startServer: requested`, main-handler execution, `InputService` construction, mouse lock setup, connection to mouse lifecycle state.
 5. **Discovery joins service**: `waiting for input service` (discovery first) or `waiting for device discovery` (service first) are both normal until `connect` follows. Repeated relative events in the same state are suppressed; each failed open is still logged and retries.
