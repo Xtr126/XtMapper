@@ -37,7 +37,7 @@ https://xtr126.github.io/XtMapper-docs/guides/about
 
 ## Development
 
-See the [development guide](docs/development.md) for build setup and Android instrumentation.
+See [BUILDING.md](BUILDING.md) for build setup and the [build-and-validate guide](.agents/skills/build-and-validate/SKILL.md) for testing and Android instrumentation.
 See [CONTRIBUTING.md](CONTRIBUTING.md) to report issues, ask questions, or contribute.
 
 ## Help and support 
@@ -48,7 +48,7 @@ To share your thoughts on XtMapper or ask any questions please create a post at 
 ## Using on Waydroid
 
 See the [Waydroid setup guide](https://xtr126.github.io/XtMapper-docs/waydroid/1-overview/)
-and the [Waydroid capture documentation](docs/waydroid-capture.md) for the backend,
+and the [Waydroid capture documentation](https://xtr126.github.io/XtMapper-docs/developer/waydroid-capture/) for the backend,
 supported startup modes, and device validation status.
 
 ## Credits

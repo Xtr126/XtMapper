@@ -16,12 +16,19 @@ and native input code in `app/src/main/cpp/` (built by `app/Android.mk`).
 - Keep mouse connection state on the main handler. Discovery, a successful device
   open, and delivered events are distinct. Preserve native descriptor/thread
   ownership and service teardown.
-- Use [development setup](docs/development.md) and [validation](docs/validation.md).
-  Report what ran, what passed, and what still needs device verification.
+- Use the [`build-and-validate`](.agents/skills/build-and-validate/SKILL.md) skill
+  for development setup, instrumentation, and pre-merge validation. Report what ran,
+  what passed, and what still needs device verification.
 - Open and future PRs need instrumentation tests when the changed behavior
   depends on Android runtime integration. A human must review generated code
   and its validation before merge.
 
-For startup or input issues, follow [service debugging](docs/service-debugging.md)
-and capture both app and server logs. For editor changes, read the
-[editor save lifecycle](docs/editor-lifecycle.md).
+Project skills live in `.agents/skills/` (symlinked at `.claude/skills/`):
+
+- [`build-and-validate`](.agents/skills/build-and-validate/SKILL.md) — build, JVM/host native tests, Android instrumentation, and PR validation
+- [`service-debugging`](.agents/skills/service-debugging/SKILL.md) — startup, Binder handoff, and mouse input debugging (capture both app and server logs)
+- [`waydroid`](.agents/skills/waydroid/SKILL.md) — Waydroid native Wayland capture architecture, diagnostics, and shell startup auth
+- [`editor-lifecycle`](.agents/skills/editor-lifecycle/SKILL.md) — keymap editor launch paths, save call sites, and resize/animation timing
+- [`kotlin-input-reader`](.agents/skills/kotlin-input-reader/SKILL.md) — `EvdevReader` input monitor architecture and validation
+- [`logging-and-crash-reporting`](.agents/skills/logging-and-crash-reporting/SKILL.md) — `XtLogger` persistent logging and `XtCrash` integration boundary
+
