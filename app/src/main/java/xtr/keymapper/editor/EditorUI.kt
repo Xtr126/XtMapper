@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -70,6 +71,7 @@ class EditorUI(
     private var loadedCoordinateHeight = 0
 
     private var overlayOpen = false
+    private var embeddedContainer: ViewGroup? = null
 
     // The settings/catalog UI (hidden in SHOW_KEYMAP_ONLY mode)
     private val settingsOverlay: SettingsOverlay?
@@ -101,7 +103,13 @@ class EditorUI(
                 )
             }
         } else {
-            keysContainerView = FrameLayout(context)
+            keysContainerView = object : FrameLayout(context) {
+                override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+                    if (embeddedContainer != null) false else super.dispatchTouchEvent(ev)
+
+                override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+                    if (embeddedContainer != null) false else super.dispatchGenericMotionEvent(event)
+            }
             keysContainerView.setLayoutParams(
                 ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -139,6 +147,7 @@ class EditorUI(
     }
 
     fun open(overlayWindow: Boolean) {
+        embeddedContainer = null
         settingsOverlay!!.overlayWindow = overlayWindow
         if (mainView!!.windowToken == null && mainView.parent == null) if (overlayWindow) openOverlayWindow()
         else {
@@ -161,6 +170,26 @@ class EditorUI(
         loadKeymapAndObserveSizeChanges()
     }
 
+    fun openInContainer(container: ViewGroup) {
+        val root = mainView ?: return
+        embeddedContainer = container
+        overlayOpen = false
+        settingsOverlay?.overlayWindow = false
+        (root.parent as? ViewGroup)?.removeView(root)
+        container.addView(
+            root,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        root.isFocusable = true
+        root.isFocusableInTouchMode = true
+        root.setOnKeyListener { _, keyCode, event -> onKey(keyCode, event!!) }
+        root.requestFocus()
+        loadKeymapAndObserveSizeChanges()
+    }
+
     fun openSettings() {
         (context as MainActivity).addContentView(
             mainView,
@@ -172,7 +201,46 @@ class EditorUI(
     }
 
     fun showControls(alpha: Float) {
+        embeddedContainer = null
         openOverlayWindow(alpha)
+    }
+
+    fun showControlsInContainer(container: ViewGroup, alpha: Float) {
+        if (startMode != SHOW_KEYMAP_ONLY) return
+        embeddedContainer = container
+        overlayOpen = false
+        (keysContainerView.parent as? ViewGroup)?.removeView(keysContainerView)
+        val targetAlpha = if (alpha > 0f && alpha <= 0.8f) alpha else 0.2f
+        keysContainerView.alpha = targetAlpha
+        keysContainerView.isClickable = false
+        keysContainerView.isFocusable = false
+        container.addView(
+            keysContainerView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        loadKeymapAndObserveSizeChanges()
+    }
+
+    private fun resolveTargetDimensions(): Pair<Int, Int> {
+        val embedded = embeddedContainer
+        if (embedded != null) {
+            val w = keysContainerView.width.takeIf { it > 0 } ?: embedded.width
+            val h = keysContainerView.height.takeIf { it > 0 } ?: embedded.height
+            if (w > 0 && h > 0) return Pair(w, h)
+        }
+        val (realWidth, realHeight) = getRealScreenDimensions()
+        val targetWidth =
+            if (keysContainerView.width > 0 && Math.abs(keysContainerView.width - realWidth) <= 200) realWidth
+            else if (keysContainerView.width > 0) keysContainerView.width
+            else realWidth
+        val targetHeight =
+            if (keysContainerView.height > 0 && Math.abs(keysContainerView.height - realHeight) <= 200) realHeight
+            else if (keysContainerView.height > 0) keysContainerView.height
+            else realHeight
+        return Pair(targetWidth, targetHeight)
     }
 
     @Suppress("DEPRECATION") // The pre-Android 11 fallback uses the legacy display metrics API.
@@ -298,9 +366,9 @@ class EditorUI(
 
 
     fun onActionSelected(id: Int) {
-        val (realWidth, realHeight) = getRealScreenDimensions()
-        val defaultX = if (keysContainerView.width > 0) keysContainerView.width / 2f else realWidth / 2f
-        val defaultY = if (keysContainerView.height > 0) keysContainerView.height / 2f else realHeight / 2f
+        val (targetWidth, targetHeight) = resolveTargetDimensions()
+        val defaultX = targetWidth / 2f
+        val defaultY = targetHeight / 2f
 
         when (id) {
             R.id.save -> {
@@ -370,6 +438,7 @@ class EditorUI(
     }
 
     fun closeEditor() {
+        val wasEmbedded = embeddedContainer != null
         if (startMode == START_EDITOR) saveKeymap()
         if (startMode != SHOW_KEYMAP_ONLY) {
             settingsOverlay!!.onDestroyView()
@@ -377,13 +446,15 @@ class EditorUI(
 
             removeView(mainView!!)
             if (editorCallback != null) editorCallback.onEditorClosed()
-            else RemoteServiceHelper.reloadKeymap(context)
+            else if (!wasEmbedded) RemoteServiceHelper.reloadKeymap(context)
 
-            // Load keymap config after settingsOverlay wrote config
-            val keymapConfig = KeymapConfig(context)
-            // We stopped the service, so we must restart it
-            RemoteServiceHelper.runIfActive(context) {
-                if (keymapConfig.showControls) ShowKeymapService.start(context, profileName)
+            if (!wasEmbedded) {
+                // Load keymap config after settingsOverlay wrote config
+                val keymapConfig = KeymapConfig(context)
+                // We stopped the service, so we must restart it
+                RemoteServiceHelper.runIfActive(context) {
+                    if (keymapConfig.showControls) ShowKeymapService.start(context, profileName)
+                }
             }
         } else removeView(keysContainerView)
 
@@ -391,11 +462,14 @@ class EditorUI(
     }
 
     /**
-     * Safely removes the editor overlay view from the WindowManager,
+     * Safely removes the editor overlay view from the WindowManager or embedded container,
      * ensuring views are detached cleanly even if removal occurs prior to window attachment.
      */
     private fun removeView(view: ViewGroup) {
-        if (overlayOpen) {
+        if (embeddedContainer != null) {
+            (view.parent as? ViewGroup)?.removeView(view)
+            embeddedContainer = null
+        } else if (overlayOpen) {
             overlayOpen = false
             val wm = context.getSystemService(WindowManager::class.java)
             try {
@@ -429,10 +503,13 @@ class EditorUI(
             val oldHeight = oldBottom - oldTop
             val newWidth = right - left
             val newHeight = bottom - top
-            // Only reload if screen orientation genuinely flipped between portrait and landscape
+            // Reload on orientation flip, or when an embedded desktop container changes dimensions.
             val orientationChanged = oldWidth > 0 && oldHeight > 0 && (oldWidth > oldHeight) != (newWidth > newHeight)
-            if (orientationChanged && profile != null) {
-                reloadKeymap(snapshotCurrentKeymap(oldWidth, oldHeight))
+            val embeddedResized = embeddedContainer != null && oldWidth > 0 && oldHeight > 0 &&
+                (oldWidth != newWidth || oldHeight != newHeight)
+            if ((orientationChanged || embeddedResized) && profile != null) {
+                if (startMode == SHOW_KEYMAP_ONLY) reloadKeymap()
+                else reloadKeymap(snapshotCurrentKeymap(oldWidth, oldHeight))
             }
         }
         keysContainerView.post { loadKeymap() }
@@ -464,16 +541,14 @@ class EditorUI(
             profile?.takeIf { it.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV }?.waydroidShortcuts
         )
 
-        val (realWidth, realHeight) = getRealScreenDimensions()
-        val targetWidth = if (keysContainerView.width > 0 && Math.abs(keysContainerView.width - realWidth) <= 200) realWidth.toFloat() else if (keysContainerView.width > 0) keysContainerView.width.toFloat() else realWidth.toFloat()
-        val targetHeight = if (keysContainerView.height > 0 && Math.abs(keysContainerView.height - realHeight) <= 200) realHeight.toFloat() else if (keysContainerView.height > 0) keysContainerView.height.toFloat() else realHeight.toFloat()
+        val (targetWidth, targetHeight) = resolveTargetDimensions()
 
         profile!!.scale(
-            targetWidth,
-            targetHeight
+            targetWidth.toFloat(),
+            targetHeight.toFloat()
         )
-        loadedCoordinateWidth = profile!!.xRes.takeIf { it > 0 } ?: targetWidth.toInt()
-        loadedCoordinateHeight = profile!!.yRes.takeIf { it > 0 } ?: targetHeight.toInt()
+        loadedCoordinateWidth = profile!!.xRes.takeIf { it > 0 } ?: targetWidth
+        loadedCoordinateHeight = profile!!.yRes.takeIf { it > 0 } ?: targetHeight
 
         val editorUiComponentFactory = editorUiComponents.newFactory(mCallback, context)
 
@@ -518,10 +593,10 @@ class EditorUI(
         linesToWrite.removeAll { it.isNullOrBlank() }
 
         val profiles = KeymapProfiles(context)
-        val (realWidth, realHeight) = getRealScreenDimensions()
+        val (targetWidth, targetHeight) = resolveTargetDimensions()
 
-        val saveWidth = widthOverride ?: if (keysContainerView.width > 0 && Math.abs(keysContainerView.width - realWidth) <= 200) realWidth else if (keysContainerView.width > 0) keysContainerView.width else realWidth
-        val saveHeight = heightOverride ?: if (keysContainerView.height > 0 && Math.abs(keysContainerView.height - realHeight) <= 200) realHeight else if (keysContainerView.height > 0) keysContainerView.height else realHeight
+        val saveWidth = widthOverride ?: targetWidth
+        val saveHeight = heightOverride ?: targetHeight
 
         profiles.saveProfile(
             profileName, linesToWrite, profile!!.packageName, !profile!!.disabled,
@@ -617,13 +692,14 @@ class EditorUI(
             )
         }
 
-        if (context is Activity && !overlayOpen) {
+        if (embeddedContainer == null && context is Activity && !overlayOpen) {
             context.addContentView(
                 composeView,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             )
         } else {
             val parent = mainView ?: error("Overlay editor has no root view")
+            (composeView.parent as? ViewGroup)?.removeView(composeView)
             parent.addView(
                 composeView,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)

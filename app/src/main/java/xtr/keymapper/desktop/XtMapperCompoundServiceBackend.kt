@@ -1,0 +1,371 @@
+package xtr.keymapper.desktop
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.annotation.RequiresApi
+import com.topjohnwu.superuser.Shell
+import rikka.shizuku.Shizuku
+import xtr.compound.IRemoteService
+import xtr.compound.server.RemoteServiceHelper.ExternalServiceBackend
+import xtr.compound.server.RemoteServiceHelper.RemoteServiceConnectionCallback
+import xtr.compound.server.RemoteServiceHelper.State
+import xtr.compound.server.RemoteServiceHelper.StateListener
+import xtr.keymapper.R
+import xtr.keymapper.log.XtLogger
+import xtr.keymapper.server.RemoteServiceHelper
+import java.util.concurrent.Executors
+
+/**
+ * Bridges Compound-desktop's privileged service lookup to XtMapper's single privileged daemon
+ * (Shell app_process, System-app, Root, or Shizuku). All Binder resolution runs off the UI thread.
+ */
+@RequiresApi(Build.VERSION_CODES.S)
+class XtMapperCompoundServiceBackend(
+    context: Context,
+) : ExternalServiceBackend {
+
+    private val appContext: Context = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "xtmapper-compound-ipc").apply { isDaemon = true }
+    }
+
+    private val stateListeners = LinkedHashSet<StateListener>()
+    private val pendingCallbacks = ArrayList<RemoteServiceConnectionCallback>()
+
+    private var connectionGeneration: Long = 0L
+    private var compoundService: IRemoteService? = null
+    private var compoundBinder: IBinder? = null
+    private var deathRecipient: IBinder.DeathRecipient? = null
+    private var state: State = State.SHIZUKU_UNAVAILABLE
+    private var statusMessage: String =
+        appContext.getString(R.string.vd_status_privileged_unavailable)
+    private var shizukuListenersRegistered = false
+
+    private val timeoutRunnable = Runnable {
+        if (state != State.CONNECTING) return@Runnable
+        val timeoutState = classifyUnavailableState()
+        val message = defaultMessageFor(timeoutState)
+        publishFailure(timeoutState, message)
+    }
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        mainHandler.post {
+            if (compoundService?.asBinder()?.isBinderAlive != true) {
+                connectIfNeeded()
+            }
+        }
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        mainHandler.post {
+            if (compoundService?.asBinder()?.isBinderAlive != true &&
+                Shell.isAppGrantedRoot() != true &&
+                !RemoteServiceHelper.hasLiveShellService()
+            ) {
+                val unavailable = classifyUnavailableState()
+                publishFailure(unavailable, defaultMessageFor(unavailable))
+            }
+        }
+    }
+
+    private val permissionResultListener =
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode != SHIZUKU_REQUEST_CODE) return@OnRequestPermissionResultListener
+            mainHandler.post {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    retry(appContext)
+                } else {
+                    publishFailure(
+                        State.PERMISSION_DENIED,
+                        appContext.getString(R.string.vd_status_shizuku_permission_denied),
+                    )
+                }
+            }
+        }
+
+    override fun initialize(context: Context) {
+        runOnMain {
+            registerShizukuListeners()
+            connectIfNeeded()
+        }
+    }
+
+    override fun retry(context: Context) {
+        runOnMain {
+            registerShizukuListeners()
+            unlinkDeathRecipient()
+            compoundService = null
+            startConnectLocked()
+        }
+    }
+
+    override fun requestPermission() {
+        runOnMain {
+            val shizukuAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+            if (shizukuAlive) {
+                val granted = runCatching {
+                    Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                }.getOrDefault(false)
+                if (granted) {
+                    retry(appContext)
+                    return@runOnMain
+                }
+                val deniedOnce = runCatching {
+                    Shizuku.shouldShowRequestPermissionRationale()
+                }.getOrDefault(false)
+                if (deniedOnce) {
+                    publishFailure(
+                        State.PERMISSION_DENIED,
+                        appContext.getString(R.string.vd_status_shizuku_permission_denied),
+                    )
+                    return@runOnMain
+                }
+                val requested = runCatching {
+                    Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
+                    true
+                }.getOrDefault(false)
+                if (!requested) {
+                    publishFailure(
+                        State.SHIZUKU_UNAVAILABLE,
+                        appContext.getString(R.string.vd_status_privileged_unavailable),
+                    )
+                }
+            } else {
+                retry(appContext)
+            }
+        }
+    }
+
+    override fun getInstance(context: Context, callback: RemoteServiceConnectionCallback) {
+        runOnMain {
+            val current = compoundService
+            if (current != null && current.asBinder().isBinderAlive) {
+                callback.onServiceConnected(current)
+                return@runOnMain
+            }
+            pendingCallbacks.add(callback)
+            if (state != State.CONNECTING) {
+                connectIfNeeded()
+            }
+        }
+    }
+
+    override fun getState(): State = state
+
+    override fun getStatusMessage(): String = statusMessage
+
+    override fun addStateListener(listener: StateListener?) {
+        if (listener == null) return
+        runOnMain {
+            stateListeners.add(listener)
+            listener.onStateChanged(state)
+        }
+    }
+
+    override fun removeStateListener(listener: StateListener?) {
+        if (listener == null) return
+        runOnMain {
+            stateListeners.remove(listener)
+        }
+    }
+
+    fun release() {
+        runOnMain {
+            mainHandler.removeCallbacks(timeoutRunnable)
+            connectionGeneration++
+            unlinkDeathRecipient()
+            compoundService = null
+            if (shizukuListenersRegistered) {
+                runCatching { Shizuku.removeBinderReceivedListener(binderReceivedListener) }
+                runCatching { Shizuku.removeBinderDeadListener(binderDeadListener) }
+                runCatching { Shizuku.removeRequestPermissionResultListener(permissionResultListener) }
+                shizukuListenersRegistered = false
+            }
+            stateListeners.clear()
+            drainUnavailable(state, statusMessage)
+        }
+    }
+
+    private fun connectIfNeeded() {
+        val current = compoundService
+        if (current != null && current.asBinder().isBinderAlive) {
+            setState(State.CONNECTED, appContext.getString(R.string.vd_status_connected))
+            drainConnected(current)
+            return
+        }
+        if (state != State.CONNECTING) {
+            startConnectLocked()
+        }
+    }
+
+    private fun startConnectLocked() {
+        val gen = ++connectionGeneration
+        mainHandler.removeCallbacks(timeoutRunnable)
+        setState(State.CONNECTING, appContext.getString(R.string.vd_status_connecting))
+        mainHandler.postDelayed(timeoutRunnable, CONNECTION_TIMEOUT_MS)
+
+        val fastPathReady = RemoteServiceHelper.hasLiveShellService() ||
+            RemoteServiceHelper.isSystemApp(appContext) ||
+            Shell.getCachedShell() != null
+        if (fastPathReady) {
+            resolveServiceOnWorker(gen)
+        } else {
+            // Probe root availability before selecting root vs Shizuku fallback.
+            Shell.getShell {
+                if (gen != connectionGeneration) return@getShell
+                resolveServiceOnWorker(gen)
+            }
+        }
+    }
+
+    private fun resolveServiceOnWorker(gen: Long) {
+        RemoteServiceHelper.getInstanceForVirtualDesktop(appContext) { xtRemote ->
+            if (gen != connectionGeneration) return@getInstanceForVirtualDesktop
+            if (xtRemote == null) {
+                mainHandler.post {
+                    if (gen != connectionGeneration) return@post
+                    val nextState = classifyUnavailableState()
+                    publishFailure(nextState, defaultMessageFor(nextState))
+                }
+                return@getInstanceForVirtualDesktop
+            }
+            worker.execute {
+                val resolved = runCatching {
+                    val binder = xtRemote.compoundService ?: return@runCatching null
+                    if (!binder.isBinderAlive) return@runCatching null
+                    binder to IRemoteService.Stub.asInterface(binder)
+                }.onFailure {
+                    XtLogger.error(TAG, "Failed to obtain Compound binder from XtMapper service", it)
+                }.getOrNull()
+
+                mainHandler.post {
+                    if (gen != connectionGeneration) return@post
+                    if (resolved == null || resolved.second == null) {
+                        val nextState = classifyUnavailableState()
+                        publishFailure(
+                            if (nextState == State.SHIZUKU_UNAVAILABLE) State.ERROR else nextState,
+                            appContext.getString(R.string.vd_status_connection_error),
+                        )
+                        return@post
+                    }
+                    val (binder, iface) = resolved
+                    attachService(binder, iface)
+                }
+            }
+        }
+    }
+
+    private fun attachService(binder: IBinder, iface: IRemoteService) {
+        mainHandler.removeCallbacks(timeoutRunnable)
+        unlinkDeathRecipient()
+        val recipient = IBinder.DeathRecipient {
+            mainHandler.post {
+                if (compoundBinder !== binder) return@post
+                unlinkDeathRecipient()
+                compoundService = null
+                val nextState = classifyUnavailableState()
+                publishFailure(nextState, defaultMessageFor(nextState))
+            }
+        }
+        val linked = runCatching {
+            binder.linkToDeath(recipient, 0)
+            true
+        }.getOrDefault(false)
+        if (!linked || !binder.isBinderAlive) {
+            publishFailure(State.ERROR, appContext.getString(R.string.vd_status_connection_error))
+            return
+        }
+        compoundBinder = binder
+        deathRecipient = recipient
+        compoundService = iface
+        setState(State.CONNECTED, appContext.getString(R.string.vd_status_connected))
+        drainConnected(iface)
+    }
+
+    private fun unlinkDeathRecipient() {
+        val binder = compoundBinder
+        val recipient = deathRecipient
+        compoundBinder = null
+        deathRecipient = null
+        if (binder != null && recipient != null) {
+            runCatching { binder.unlinkToDeath(recipient, 0) }
+        }
+    }
+
+    private fun publishFailure(nextState: State, message: String) {
+        mainHandler.removeCallbacks(timeoutRunnable)
+        setState(nextState, message)
+        drainUnavailable(nextState, message)
+    }
+
+    private fun setState(nextState: State, message: String) {
+        state = nextState
+        statusMessage = message
+        stateListeners.toList().forEach { it.onStateChanged(nextState) }
+    }
+
+    private fun drainConnected(service: IRemoteService) {
+        if (pendingCallbacks.isEmpty()) return
+        val callbacks = ArrayList(pendingCallbacks)
+        pendingCallbacks.clear()
+        callbacks.forEach { it.onServiceConnected(service) }
+    }
+
+    private fun drainUnavailable(nextState: State, message: String) {
+        if (pendingCallbacks.isEmpty()) return
+        val callbacks = ArrayList(pendingCallbacks)
+        pendingCallbacks.clear()
+        callbacks.forEach { it.onServiceUnavailable(nextState, message) }
+    }
+
+    private fun classifyUnavailableState(): State {
+        val shizukuAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (!shizukuAlive) return State.SHIZUKU_UNAVAILABLE
+        val granted = runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (granted) return State.ERROR
+        val rationale = runCatching {
+            Shizuku.shouldShowRequestPermissionRationale()
+        }.getOrDefault(false)
+        return if (rationale) State.PERMISSION_DENIED else State.PERMISSION_REQUIRED
+    }
+
+    private fun defaultMessageFor(targetState: State): String = when (targetState) {
+        State.CONNECTING -> appContext.getString(R.string.vd_status_connecting)
+        State.CONNECTED -> appContext.getString(R.string.vd_status_connected)
+        State.PERMISSION_REQUIRED -> appContext.getString(R.string.vd_status_shizuku_permission_required)
+        State.PERMISSION_DENIED -> appContext.getString(R.string.vd_status_shizuku_permission_denied)
+        State.ERROR -> appContext.getString(R.string.vd_status_connection_error)
+        State.SHIZUKU_UNAVAILABLE -> appContext.getString(R.string.vd_status_privileged_unavailable)
+    }
+
+    private fun registerShizukuListeners() {
+        if (shizukuListenersRegistered) return
+        shizukuListenersRegistered = true
+        runCatching {
+            Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+            Shizuku.addBinderDeadListener(binderDeadListener)
+            Shizuku.addRequestPermissionResultListener(permissionResultListener)
+        }
+    }
+
+    private inline fun runOnMain(crossinline block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post { block() }
+        }
+    }
+
+    companion object {
+        private const val TAG = "xtmapper-vd-service"
+        private const val SHIZUKU_REQUEST_CODE = 4702
+        private const val CONNECTION_TIMEOUT_MS = 15_000L
+    }
+}

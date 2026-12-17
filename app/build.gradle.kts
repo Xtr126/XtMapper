@@ -126,6 +126,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     compileOnly(project(path = ":app:hidden-api"))
+    implementation(project(path = ":compound-desktop"))
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)

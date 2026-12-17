@@ -7,3 +7,6 @@
 [submodule "app/src/main/cpp/third-party/wayland-protocols"]
 	path = app/src/main/cpp/third-party/wayland-protocols
 	url = https://gitlab.freedesktop.org/wayland/wayland-protocols.git
+[submodule "compound-desktop"]
+	path = compound-desktop
+	url = https://github.com/Xtr126/Compound-desktop.git

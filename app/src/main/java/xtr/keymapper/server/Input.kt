@@ -252,7 +252,7 @@ class Input(private val displayId: Int) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && setDisplayIdMethod != null) {
                 setDisplayIdMethod!!.invoke(motionEvent, displayId)
             }
-            injectInputEventMethod!!.invoke(inputManager, motionEvent, displayId)
+            injectInputEventMethod!!.invoke(inputManager, motionEvent, 0)
         } catch (e: Exception) {
             XtLogger.error(RemoteService.TAG, "Input operation failed", e)
         }
