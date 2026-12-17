@@ -8,8 +8,7 @@
 
 Open the project in Android Studio to install missing SDK components, or install them with the Android SDK command-line tools.
 
-Initialize the pinned native dependencies from the project root after cloning
-or switching to a revision that updates them:
+Initialize all pinned submodules (native libraries and the shared `compound-desktop` module) from the project root after cloning or switching to a revision that updates them:
 
 ```sh
 git submodule update --init --recursive
@@ -20,7 +19,7 @@ git submodule update --init --recursive
 Run the following from the project root:
 
 ```sh
-./gradlew assembleDebug
+./gradlew :compound-desktop:testDebugUnitTest :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
 On Windows, run:

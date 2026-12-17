@@ -138,6 +138,7 @@ object RemoteServiceHelper {
         private val requestGeneration: Long,
         private val requestedShizuku: Boolean,
         private val shizukuArgs: Shizuku.UserServiceArgs?,
+        private val enforceModeMatch: Boolean = true,
     ) : ServiceConnection {
         @Volatile
         private var connectedBinder: IBinder? = null
@@ -168,7 +169,7 @@ object RemoteServiceHelper {
             Log.i("xtmapper-startup", "onServiceConnected: component=$name alive=${service.isBinderAlive}")
             connectedBinder = service
             if (requestGeneration != backendGeneration ||
-                requestedShizuku != useShizuku
+                (enforceModeMatch && requestedShizuku != useShizuku)
             ) {
                 releaseStaleBinding(service)
                 return
@@ -190,7 +191,7 @@ object RemoteServiceHelper {
 
         override fun onServiceDisconnected(name: ComponentName) {
             if (requestGeneration != backendGeneration ||
-                requestedShizuku != useShizuku
+                (enforceModeMatch && requestedShizuku != useShizuku)
             ) {
                 releaseStaleBinding()
                 return
@@ -513,6 +514,80 @@ object RemoteServiceHelper {
             } else {
                 callback.onConnection(null)
             }
+        }
+    }
+
+    @JvmStatic
+    fun getInstanceForVirtualDesktop(context: Context, callback: RootRemoteServiceCallback) {
+        val config = KeymapConfig(context)
+        val forceBackend = forceSelectedBackend
+
+        if (hasLiveShellService()) {
+            val shell = service
+            if (shell != null && shell.asBinder().isBinderAlive) {
+                callback.onConnection(shell)
+                return
+            }
+        }
+
+        val activePointerService = TouchPointer.activeInstance?.mService
+        if (!forceBackend && activePointerService != null && activePointerService.asBinder().isBinderAlive) {
+            service = activePointerService
+            callback.onConnection(activePointerService)
+            return
+        }
+
+        if (isSystemApp(context)) {
+            getInstanceAsSystemApp(context, callback)
+            return
+        }
+
+        if (!forceBackend) {
+            val existing = service
+            if (existing != null && existing.asBinder().isBinderAlive) {
+                callback.onConnection(existing)
+                return
+            }
+        }
+
+        val shizukuReady = runCatching {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        val rootGranted = Shell.isAppGrantedRoot()
+        val chooseShizuku = when {
+            config.isShizukuMode -> when {
+                shizukuReady -> true
+                rootGranted == true -> false
+                else -> null
+            }
+            rootGranted != false -> false
+            shizukuReady -> true
+            else -> null
+        }
+
+        if (chooseShizuku == null) {
+            callback.onConnection(null)
+            return
+        }
+
+        val requestGeneration = backendGeneration
+        val shizukuArgs = if (chooseShizuku) {
+            createShizukuUserServiceArgs(context, requestGeneration)
+        } else {
+            null
+        }
+        val connection = RemoteServiceConnection(
+            callback,
+            requestGeneration,
+            chooseShizuku,
+            shizukuArgs,
+            enforceModeMatch = false,
+        )
+        if (chooseShizuku) {
+            bindShizukuService(shizukuArgs!!, connection)
+        } else {
+            val intent = Intent(context, RootRemoteService::class.java)
+            RootService.bind(intent, connection)
         }
     }
 }

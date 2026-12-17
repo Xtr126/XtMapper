@@ -51,6 +51,10 @@ See the [Waydroid setup guide](https://xtr126.github.io/XtMapper-docs/waydroid/1
 and the [Waydroid capture documentation](https://xtr126.github.io/XtMapper-docs/developer/waydroid-capture/) for the backend,
 supported startup modes, and device validation status.
 
+## Using Virtual Desktop (Compound)
+
+On Android 12+ (including Wayland/compositor environments such as Droidloom where `/dev/input/event*` or `SYSTEM_ALERT_WINDOW` may not be exposed inside the container), XtMapper embeds the shared `Xtr126/Compound-desktop` desktop module (`compound-desktop`) to host target apps in virtual-display windows with in-window keymapping, per-window Keymap Editor/HUD overlays, profile switching, and fullscreen controls. See the [Virtual Desktop documentation](https://xtr126.github.io/XtMapper-docs/features/virtual_desktop/).
+
 ## Credits
 |  |  |
 | --- | --- |

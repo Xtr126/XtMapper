@@ -161,4 +161,28 @@
     <string name="keymapper_service_running">Keymapper service running</string>
     <string name="notification_launch_editor">Touch to launch editor (%1$s)</string>
     <string name="stop_service">Stop service</string>
+
+    <!-- Virtual Desktop (Compound integration) -->
+    <string name="virtual_desktop_title" tools:ignore="MissingTranslation">Virtual Desktop</string>
+    <string name="virtual_desktop_description" tools:ignore="MissingTranslation">Run apps in a desktop window inside XtMapper without overlay permission (Android 12+).</string>
+    <string name="virtual_desktop_requires_android_12" tools:ignore="MissingTranslation">Virtual Desktop requires Android 12 (API 31) or newer.</string>
+    <string name="virtual_desktop_launch_profiles_toggle" tools:ignore="MissingTranslation">Launch profiles in Virtual Desktop</string>
+    <string name="virtual_desktop_open_button" tools:ignore="MissingTranslation">Open Desktop</string>
+    <string name="vd_status_connecting" tools:ignore="MissingTranslation">Connecting to privileged service…</string>
+    <string name="vd_status_connected" tools:ignore="MissingTranslation">Privileged service connected.</string>
+    <string name="vd_status_privileged_unavailable" tools:ignore="MissingTranslation">Privileged service unavailable. Grant root access, authorize Shizuku, or start XtMapper via ADB shell.</string>
+    <string name="vd_status_shizuku_permission_required" tools:ignore="MissingTranslation">Shizuku permission is required to host Virtual Desktop apps.</string>
+    <string name="vd_status_shizuku_permission_denied" tools:ignore="MissingTranslation">Shizuku access was denied. Grant XtMapper access in Shizuku, then retry.</string>
+    <string name="vd_status_connection_error" tools:ignore="MissingTranslation">Could not connect to the Virtual Desktop service. Check root or Shizuku and retry.</string>
+    <string name="vd_toggle_mapping" tools:ignore="MissingTranslation">Toggle keymapping</string>
+    <string name="vd_switch_profile" tools:ignore="MissingTranslation">Switch keymap profile</string>
+    <string name="vd_edit_keymap" tools:ignore="MissingTranslation">Edit keymap</string>
+    <string name="vd_mapping_enabled" tools:ignore="MissingTranslation">Keymapping enabled (%1$s)</string>
+    <string name="vd_mapping_paused" tools:ignore="MissingTranslation">Keymapping paused</string>
+    <string name="vd_profile_switched" tools:ignore="MissingTranslation">Profile: %1$s</string>
+    <string name="vd_pointer_capture_unavailable" tools:ignore="MissingTranslation">Mouse Aim requires pointer capture, which this host does not currently support.</string>
+    <string name="vd_launch_failed" tools:ignore="MissingTranslation">Could not launch %1$s in Virtual Desktop.</string>
+    <string name="vd_setup_title" tools:ignore="MissingTranslation">Privileged Access Required</string>
+    <string name="vd_setup_open_main" tools:ignore="MissingTranslation">Main Screen</string>
+    <string name="vd_setup_authorize_shizuku" tools:ignore="MissingTranslation">Authorize Shizuku</string>
 </resources>

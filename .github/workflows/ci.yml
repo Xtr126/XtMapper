@@ -89,7 +89,7 @@ jobs:
           mv github-pages app/src/main/assets/XtMapper-docs
 
       - name: Build and test
-        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon --stacktrace :compound-desktop:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Upload diagnostic reports
         if: always()
@@ -99,6 +99,8 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+            compound-desktop/build/reports/
+            compound-desktop/build/test-results/
           if-no-files-found: warn
           retention-days: 7
 
