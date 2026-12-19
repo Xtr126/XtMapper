@@ -185,7 +185,7 @@ class VirtualDisplayInputSession(
             keymapConfig.pointerMode
         }
         keymapProfile = KeymapProfiles(context).getProfile(profileName, true).also {
-            it.scale(viewportWidth.toFloat(), viewportHeight.toFloat())
+            it.scale(viewportWidth.toFloat(), viewportHeight.toFloat(), allowSystemInsetTolerance = false)
         }
         touchJitter.updateConfig(keymapConfig.touchJitter, keymapConfig.touchJitterSpread)
         touchJitter.setScreenDimensions(viewportWidth, viewportHeight)

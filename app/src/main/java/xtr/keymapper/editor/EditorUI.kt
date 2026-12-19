@@ -545,7 +545,8 @@ class EditorUI(
 
         profile!!.scale(
             targetWidth.toFloat(),
-            targetHeight.toFloat()
+            targetHeight.toFloat(),
+            allowSystemInsetTolerance = embeddedContainer == null,
         )
         loadedCoordinateWidth = profile!!.xRes.takeIf { it > 0 } ?: targetWidth
         loadedCoordinateHeight = profile!!.yRes.takeIf { it > 0 } ?: targetHeight
