@@ -308,6 +308,9 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         }
 
         val pointerIndex = if (action == MotionEvent.ACTION_DOWN) {
+            if (trackedPointers.any { it.id == pointerId && !it.isUp }) {
+                return null
+            }
             pointersState.getPointerIndex(pointerId).also { index ->
                 if (index == -1) {
                     XtLogger.error(TAG, "Too many pointers for virtual-display touch event")
