@@ -160,6 +160,7 @@ class VirtualDisplayInputSession(
     private val heldMappedKeys = LinkedHashSet<String>()
     private val heldShortcutKeys = LinkedHashSet<String>()
     private var trackedMouseButtons = 0
+    private var suppressedMouseButtons = 0
     private var pointerCaptureRequested = false
     private var hasPointerCapture = false
     private var capturedDxAccum = 0f
@@ -401,6 +402,9 @@ class VirtualDisplayInputSession(
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                 if (!mouseEventHandler.mouseAimActive) {
+                    if (suppressedMouseButtons != 0 && event.buttonState == 0) {
+                        syncMouseButtons(0)
+                    }
                     mouseEventHandler.absolutePosition(x, y)
                 }
                 return true
@@ -514,15 +518,17 @@ class VirtualDisplayInputSession(
     }
 
     private fun syncMouseButtons(newButtonState: Int) {
-        if (newButtonState == trackedMouseButtons) return
+        suppressedMouseButtons = suppressedMouseButtons and newButtonState
+        val effectiveButtonState = newButtonState and suppressedMouseButtons.inv()
+        if (effectiveButtonState == trackedMouseButtons) return
         for ((mask, evdevCode) in MOUSE_BUTTON_MAP) {
             val wasPressed = (trackedMouseButtons and mask) != 0
-            val nowPressed = (newButtonState and mask) != 0
+            val nowPressed = (effectiveButtonState and mask) != 0
             if (wasPressed != nowPressed) {
                 mouseEventHandler.handleEvent(evdevCode, if (nowPressed) 1 else 0)
             }
         }
-        trackedMouseButtons = newButtonState
+        trackedMouseButtons = effectiveButtonState
     }
 
     private fun syncPointerCaptureState() {
@@ -564,6 +570,8 @@ class VirtualDisplayInputSession(
         if (hadCapture) {
             windowHandle.surfaceView.releasePointerCapture()
         }
+        suppressedMouseButtons = suppressedMouseButtons or trackedMouseButtons
+        trackedMouseButtons = 0
         mouseEventHandler.cancelWaylandActions()
         injector.cancelTouches()
         callbacks.onSetCursorVisible(shouldShowVirtualCursor())
@@ -592,6 +600,7 @@ class VirtualDisplayInputSession(
         keyEventHandler.stop()
         mouseEventHandler.stop()
         heldShortcutKeys.clear()
+        suppressedMouseButtons = 0
         callbacks.onSetCursorVisible(false)
         ipcExecutor.shutdown()
     }
