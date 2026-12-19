@@ -154,7 +154,7 @@ class VirtualDisplayInputSession(
     }
 
     override val mouseEventHandler: MouseEventHandler = MouseEventHandler(this)
-    override val keyEventHandler: KeyEventHandler = KeyEventHandler(this)
+    override val keyEventHandler: KeyEventHandler = KeyEventHandler(this, cancellableMacros = true)
     override val isKeyboardBlocked: Boolean = false
 
     private val heldMappedKeys = LinkedHashSet<String>()
