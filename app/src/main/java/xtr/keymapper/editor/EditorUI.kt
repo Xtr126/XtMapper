@@ -72,6 +72,7 @@ class EditorUI(
 
     private var overlayOpen = false
     private var embeddedContainer: ViewGroup? = null
+    private var stoppedShowKeymapService = false
 
     // The settings/catalog UI (hidden in SHOW_KEYMAP_ONLY mode)
     private val settingsOverlay: SettingsOverlay?
@@ -91,7 +92,6 @@ class EditorUI(
         val layoutInflater = context.getSystemService(LayoutInflater::class.java)
 
         if (startMode != SHOW_KEYMAP_ONLY) {
-            context.stopService(Intent(context, ShowKeymapService::class.java))
             settingsOverlay = SettingsOverlay(context, startMode) { profile?.keySemantics == ProfileKeySemantics.PHYSICAL_EVDEV }
             mainView = settingsOverlay.createView(layoutInflater)
             keysContainerView = settingsOverlay.binding.keyContainer
@@ -149,6 +149,7 @@ class EditorUI(
     fun open(overlayWindow: Boolean) {
         embeddedContainer = null
         settingsOverlay!!.overlayWindow = overlayWindow
+        if (startMode != SHOW_KEYMAP_ONLY) stopShowKeymapService()
         if (mainView!!.windowToken == null && mainView.parent == null) if (overlayWindow) openOverlayWindow()
         else {
             overlayOpen = false
@@ -191,6 +192,7 @@ class EditorUI(
     }
 
     fun openSettings() {
+        stopShowKeymapService()
         (context as MainActivity).addContentView(
             mainView,
             ViewGroup.LayoutParams(
@@ -198,6 +200,11 @@ class EditorUI(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+    }
+
+    private fun stopShowKeymapService() {
+        stoppedShowKeymapService = true
+        context.stopService(Intent(context, ShowKeymapService::class.java))
     }
 
     fun showControls(alpha: Float) {
@@ -448,7 +455,8 @@ class EditorUI(
             if (editorCallback != null) editorCallback.onEditorClosed()
             else if (!wasEmbedded) RemoteServiceHelper.reloadKeymap(context)
 
-            if (!wasEmbedded) {
+            if (!wasEmbedded && stoppedShowKeymapService) {
+                stoppedShowKeymapService = false
                 // Load keymap config after settingsOverlay wrote config
                 val keymapConfig = KeymapConfig(context)
                 // We stopped the service, so we must restart it
