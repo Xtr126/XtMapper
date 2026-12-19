@@ -96,6 +96,8 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         tryLaunchPendingPackage()
     }
 
+    override val startMenuIconRes: Int = R.drawable.ic_start_menu
+
     override fun createWindowHostDelegate(): DesktopWindowHostDelegate = object : DesktopWindowHostDelegate {
         override fun onWindowCreated(window: HostedWindowHandle) {
             val resolution = resolveInitialProfileForPackage(window.packageName)
