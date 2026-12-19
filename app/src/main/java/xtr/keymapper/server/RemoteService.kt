@@ -926,6 +926,7 @@ class RemoteService @JvmOverloads constructor(
             service.stopEvents = true
             OrderedCleanup.run(
                 "hide legacy Wayland cursor" to { service.hideCursor() },
+                "release legacy Wayland events" to { service.releaseWaylandEvents() },
                 "stop legacy Wayland input service" to { service.stop() },
                 "stop legacy Wayland touchpad" to { service.stopTouchpad() },
                 "clear input service slot" to { mInputService.clear() },
