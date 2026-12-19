@@ -7,6 +7,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import xtr.keymapper.server.event.MouseEventHandler
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class VirtualDisplayMotionInjectorTest {
 
@@ -30,8 +33,11 @@ class VirtualDisplayMotionInjectorTest {
         time = 116L
         injector.injectTouch(MotionEvent.ACTION_DOWN, 11, 1.0f, 300f, 400f)
         val secondDown = recorded.last()
-        assertEquals(MotionEvent.ACTION_POINTER_DOWN, secondDown.action and MotionEvent.ACTION_MASK)
-        assertEquals(2, secondDown.pointers.size)
+        assertEquals(
+            MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            secondDown.action,
+        )
+        assertEquals(listOf(0, 1), secondDown.pointers.map { it.id })
         assertEquals(100L, secondDown.downTime)
 
         time = 132L
@@ -41,12 +47,19 @@ class VirtualDisplayMotionInjectorTest {
 
         time = 148L
         injector.injectTouch(MotionEvent.ACTION_UP, 11, 0.0f, 300f, 400f)
-        assertEquals(MotionEvent.ACTION_POINTER_UP, recorded.last().action and MotionEvent.ACTION_MASK)
+        val secondUp = recorded.last()
+        assertEquals(
+            MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            secondUp.action,
+        )
+        assertEquals(listOf(0, 1), secondUp.pointers.map { it.id })
         assertFalse(injector.noPointersDown())
 
         time = 164L
         injector.cancelTouches()
-        assertEquals(MotionEvent.ACTION_CANCEL, recorded.last().action)
+        val cancel = recorded.last()
+        assertEquals(MotionEvent.ACTION_CANCEL, cancel.action)
+        assertEquals(listOf(0), cancel.pointers.map { it.id })
         assertTrue(injector.noPointersDown())
 
         // Subsequent cancel when no pointers are held must be a no-op.
@@ -106,5 +119,134 @@ class VirtualDisplayMotionInjectorTest {
         assertEquals(MotionEvent.ACTION_SCROLL, spec.action)
         assertEquals(-0.5f, spec.verticalScroll, 0.0001f)
         assertEquals(InputDevice.SOURCE_MOUSE, spec.source)
+    }
+
+    @Test
+    fun mouseButtonMaskEmitsDownOnFirstPressAndUpOnFinalRelease() {
+        val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
+        var time = 1000L
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { recorded += it },
+            uptimeClock = { time },
+        )
+        val mousePid = MouseEventHandler.pointerId.toLong()
+
+        injector.injectMouseClick(mousePid, 100f, 200f, true, MotionEvent.BUTTON_SECONDARY)
+        // Duplicate press of already-held button is a no-op.
+        injector.injectMouseClick(mousePid, 100f, 200f, true, MotionEvent.BUTTON_SECONDARY)
+        assertEquals(2, recorded.size)
+        assertEquals(MotionEvent.ACTION_DOWN, recorded[0].action)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, recorded[0].buttonState)
+        assertEquals(MotionEvent.ACTION_BUTTON_PRESS, recorded[1].action)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, recorded[1].actionButton)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, recorded[1].buttonState)
+
+        time = 1020L
+        injector.injectMouseClick(mousePid, 110f, 210f, true, MotionEvent.BUTTON_TERTIARY)
+        assertEquals(3, recorded.size)
+        assertEquals(MotionEvent.ACTION_BUTTON_PRESS, recorded[2].action)
+        assertEquals(MotionEvent.BUTTON_TERTIARY, recorded[2].actionButton)
+        assertEquals(MotionEvent.BUTTON_SECONDARY or MotionEvent.BUTTON_TERTIARY, recorded[2].buttonState)
+        assertEquals(1000L, recorded[2].downTime)
+
+        time = 1040L
+        injector.injectMouseClick(mousePid, 110f, 210f, false, MotionEvent.BUTTON_SECONDARY)
+        assertEquals(4, recorded.size)
+        assertEquals(MotionEvent.ACTION_BUTTON_RELEASE, recorded[3].action)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, recorded[3].actionButton)
+        assertEquals(MotionEvent.BUTTON_TERTIARY, recorded[3].buttonState)
+        assertFalse(injector.noPointersDown())
+
+        time = 1060L
+        injector.injectMouseClick(mousePid, 110f, 210f, false, MotionEvent.BUTTON_TERTIARY)
+        assertEquals(6, recorded.size)
+        assertEquals(MotionEvent.ACTION_BUTTON_RELEASE, recorded[4].action)
+        assertEquals(MotionEvent.BUTTON_TERTIARY, recorded[4].actionButton)
+        assertEquals(0, recorded[4].buttonState)
+        assertEquals(MotionEvent.ACTION_UP, recorded[5].action)
+        assertEquals(0, recorded[5].buttonState)
+        assertEquals(1000L, recorded[5].downTime)
+        assertTrue(injector.noPointersDown())
+
+        // Releasing a button that is not held is a no-op.
+        injector.injectMouseClick(mousePid, 110f, 210f, false, MotionEvent.BUTTON_TERTIARY)
+        assertEquals(6, recorded.size)
+    }
+
+    @Test
+    fun mouseStreamExcludesActiveTouchFingersAndCancelsSeparately() {
+        val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
+        var time = 200L
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { recorded += it },
+            uptimeClock = { time },
+        )
+        val mousePid = MouseEventHandler.pointerId
+
+        // Active mapped finger uses the same numeric pointerId as MouseEventHandler.
+        injector.injectTouch(MotionEvent.ACTION_DOWN, mousePid, 1.0f, 10f, 20f)
+        time = 210L
+        injector.injectMouseClick(mousePid.toLong(), 300f, 400f, true, MotionEvent.BUTTON_SECONDARY)
+
+        assertEquals(3, recorded.size)
+        val mouseDown = recorded[1]
+        val mousePress = recorded[2]
+        assertEquals(MotionEvent.ACTION_DOWN, mouseDown.action)
+        assertEquals(InputDevice.SOURCE_MOUSE, mouseDown.source)
+        assertEquals(listOf(MotionEvent.TOOL_TYPE_MOUSE), mouseDown.pointers.map { it.toolType })
+        assertEquals(MotionEvent.ACTION_BUTTON_PRESS, mousePress.action)
+        assertEquals(listOf(MotionEvent.TOOL_TYPE_MOUSE), mousePress.pointers.map { it.toolType })
+
+        time = 220L
+        injector.injectTouch(MotionEvent.ACTION_MOVE, mousePid, 0.0f, 15f, 25f)
+        val fingerMove = recorded[3]
+        assertEquals(InputDevice.SOURCE_TOUCHSCREEN, fingerMove.source)
+        assertEquals(listOf(MotionEvent.TOOL_TYPE_FINGER), fingerMove.pointers.map { it.toolType })
+
+        time = 230L
+        injector.cancelTouches()
+        val cancels = recorded.drop(4)
+        assertEquals(2, cancels.size)
+        assertEquals(MotionEvent.ACTION_CANCEL, cancels[0].action)
+        assertEquals(InputDevice.SOURCE_TOUCHSCREEN, cancels[0].source)
+        assertEquals(listOf(MotionEvent.TOOL_TYPE_FINGER), cancels[0].pointers.map { it.toolType })
+        assertEquals(MotionEvent.ACTION_CANCEL, cancels[1].action)
+        assertEquals(InputDevice.SOURCE_MOUSE, cancels[1].source)
+        assertEquals(listOf(MotionEvent.TOOL_TYPE_MOUSE), cancels[1].pointers.map { it.toolType })
+        assertTrue(injector.noPointersDown())
+    }
+
+    @Test
+    fun cancelTouchesWaitsForInFlightTouchDispatch() {
+        val actions = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val firstDispatchEntered = CountDownLatch(1)
+        val delayFirstDispatch = AtomicBoolean(true)
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { spec ->
+                if (spec.action == MotionEvent.ACTION_DOWN && delayFirstDispatch.compareAndSet(true, false)) {
+                    firstDispatchEntered.countDown()
+                    Thread.sleep(80)
+                }
+                actions += spec.action
+            },
+            uptimeClock = { 100L },
+        )
+
+        val touchThread = Thread {
+            injector.injectTouch(MotionEvent.ACTION_DOWN, 1, 1.0f, 50f, 60f)
+        }
+        val cancelThread = Thread {
+            assertTrue(firstDispatchEntered.await(2, TimeUnit.SECONDS))
+            injector.cancelTouches()
+        }
+
+        touchThread.start()
+        cancelThread.start()
+        touchThread.join(3000)
+        cancelThread.join(3000)
+        assertFalse(touchThread.isAlive)
+        assertFalse(cancelThread.isAlive)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), actions)
+        assertTrue(injector.noPointersDown())
     }
 }
