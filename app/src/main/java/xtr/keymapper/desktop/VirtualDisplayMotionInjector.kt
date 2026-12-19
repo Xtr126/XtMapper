@@ -378,43 +378,46 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         private val eventSink: (MotionEvent) -> Unit,
     ) : MotionEventDispatcher {
 
+        private val bufferLock = Any()
         private val props = Array(PointersState.MAX_POINTERS) { MotionEvent.PointerProperties() }
         private val coords = Array(PointersState.MAX_POINTERS) { MotionEvent.PointerCoords() }
 
         override fun dispatch(spec: MotionEventSpec) {
             val count = spec.pointers.size.coerceAtMost(PointersState.MAX_POINTERS)
             if (count <= 0) return
-            for (i in 0 until count) {
-                val p = spec.pointers[i]
-                props[i].clear()
-                props[i].id = p.id
-                props[i].toolType = p.toolType
-                coords[i].clear()
-                coords[i].x = p.x
-                coords[i].y = p.y
-                coords[i].pressure = p.pressure
-                coords[i].size = 0f
-                coords[i].orientation = 0f
-                if (spec.action == MotionEvent.ACTION_SCROLL && i == 0) {
-                    coords[i].setAxisValue(MotionEvent.AXIS_VSCROLL, spec.verticalScroll)
+            val event = synchronized(bufferLock) {
+                for (i in 0 until count) {
+                    val p = spec.pointers[i]
+                    props[i].clear()
+                    props[i].id = p.id
+                    props[i].toolType = p.toolType
+                    coords[i].clear()
+                    coords[i].x = p.x
+                    coords[i].y = p.y
+                    coords[i].pressure = p.pressure
+                    coords[i].size = 0f
+                    coords[i].orientation = 0f
+                    if (spec.action == MotionEvent.ACTION_SCROLL && i == 0) {
+                        coords[i].setAxisValue(MotionEvent.AXIS_VSCROLL, spec.verticalScroll)
+                    }
                 }
-            }
-            val event = MotionEvent.obtain(
-                spec.downTime,
-                spec.eventTime,
-                spec.action,
-                count,
-                props,
-                coords,
-                0,
-                spec.buttonState,
-                1f,
-                1f,
-                0,
-                0,
-                spec.source,
-                0,
-            ) ?: return
+                MotionEvent.obtain(
+                    spec.downTime,
+                    spec.eventTime,
+                    spec.action,
+                    count,
+                    props,
+                    coords,
+                    0,
+                    spec.buttonState,
+                    1f,
+                    1f,
+                    0,
+                    0,
+                    spec.source,
+                    0,
+                )
+            } ?: return
             try {
                 if (spec.actionButton != 0) {
                     runCatching { setActionButtonMethod?.invoke(event, spec.actionButton) }
