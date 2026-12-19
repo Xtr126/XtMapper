@@ -21,7 +21,10 @@ import xtr.keymapper.server.pid.PointerId.dpadpid1
 import xtr.keymapper.shiftkey.ShiftKeyHandler
 import xtr.keymapper.swipekey.SwipeKeyHandler
 
-class KeyEventHandler(private val mInput: IInputInterface) {
+class KeyEventHandler(
+    private val mInput: IInputInterface,
+    private val cancellableMacros: Boolean = false,
+) {
     @JvmField
     @Volatile
     var ctrlKeyPressed = false
@@ -140,10 +143,11 @@ class KeyEventHandler(private val mInput: IInputInterface) {
 
         val macroIdMap = mInput.keymapProfile.macroIdMap
         val native = keymapConfig.usePhysicalWaylandShortcuts
-        if (!native || event.action == InputService.DOWN)
+        val cancellable = native || cancellableMacros
+        if (!cancellable || event.action == InputService.DOWN)
             macroIdMap.forEach { (macroId, macro) ->
                 if (event.code != "KEY_" + macro.triggerKey) return@forEach
-                if (native) {
+                if (cancellable) {
                     startCancellableMacro(macroId, macro)
                 } else {
                     Thread {
