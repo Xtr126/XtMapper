@@ -384,4 +384,29 @@ class VirtualDisplayMotionInjectorTest {
         assertEquals(MotionEvent.ACTION_UP, recorded[7].action)
         assertTrue(injector.noPointersDown())
     }
+
+    @Test
+    fun duplicateDownForActivePointerIsDropped() {
+        val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
+        var time = 100L
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { recorded += it },
+            uptimeClock = { time },
+        )
+
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 37, 1.0f, 130f, 307f)
+        time = 110L
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 37, 1.0f, 130f, 307f)
+        assertEquals(1, recorded.size)
+        assertEquals(MotionEvent.ACTION_DOWN, recorded[0].action)
+
+        // After UP, a subsequent DOWN is accepted normally.
+        time = 120L
+        injector.injectTouch(MotionEvent.ACTION_UP, 37, 0.0f, 130f, 307f)
+        time = 130L
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 37, 1.0f, 130f, 307f)
+        assertEquals(3, recorded.size)
+        assertEquals(MotionEvent.ACTION_UP, recorded[1].action)
+        assertEquals(MotionEvent.ACTION_DOWN, recorded[2].action)
+    }
 }
