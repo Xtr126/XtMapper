@@ -70,6 +70,11 @@ class VirtualDisplayInputSession(
     @Volatile
     private var stopped = false
 
+    @Volatile
+    private var ipcClosed = false
+
+    private val releasingTerminalInputs = ThreadLocal.withInitial { false }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ipcExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "xtmapper-vd-$displayId-input").apply { isDaemon = true }
@@ -77,12 +82,12 @@ class VirtualDisplayInputSession(
 
     private val injector = VirtualDisplayMotionInjector(
         VirtualDisplayMotionInjector.AndroidMotionEventDispatcher { event ->
-            if (stopped) return@AndroidMotionEventDispatcher
+            if (ipcClosed || !canInjectRelease() || windowHandle.isClosed) return@AndroidMotionEventDispatcher
             val copy = MotionEvent.obtain(event) ?: return@AndroidMotionEventDispatcher
             try {
                 ipcExecutor.execute {
                     try {
-                        if (!stopped && !windowHandle.isClosed) {
+                        if (!windowHandle.isClosed) {
                             windowHandle.injectEventToDisplay(copy)
                         }
                     } catch (t: Throwable) {
@@ -240,7 +245,7 @@ class VirtualDisplayInputSession(
     }
 
     override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
-        if (stopped) return
+        if (if (action == InputService.UP) !canInjectRelease() else stopped) return
         val target = touchJitter.wrapCoordinates(x, y, action, pointerId)
         when (action) {
             InputService.UP -> injector.injectTouch(MotionEvent.ACTION_UP, pointerId, 0.0f, target.x, target.y)
@@ -257,12 +262,12 @@ class VirtualDisplayInputSession(
     }
 
     override fun injectRightClickEvent(x: Float, y: Float, pointerId: Int, pressed: Boolean) {
-        if (stopped) return
+        if (if (!pressed) !canInjectRelease() else stopped) return
         injector.injectMouseClick(pointerId.toLong(), x, y, pressed, MotionEvent.BUTTON_SECONDARY)
     }
 
     override fun injectMiddleClickEvent(x: Float, y: Float, pointerId: Int, pressed: Boolean) {
-        if (stopped) return
+        if (if (!pressed) !canInjectRelease() else stopped) return
         injector.injectMouseClick(pointerId.toLong(), x, y, pressed, MotionEvent.BUTTON_TERTIARY)
     }
 
@@ -596,14 +601,23 @@ class VirtualDisplayInputSession(
     fun stop() {
         if (stopped) return
         stopped = true
-        releaseHeldInputs()
+        val prevReleasing = releasingTerminalInputs.get() ?: false
+        releasingTerminalInputs.set(true)
+        try {
+            releaseHeldInputs()
+        } finally {
+            releasingTerminalInputs.set(prevReleasing)
+        }
         keyEventHandler.stop()
         mouseEventHandler.stop()
         heldShortcutKeys.clear()
         suppressedMouseButtons = 0
         callbacks.onSetCursorVisible(false)
+        ipcClosed = true
         ipcExecutor.shutdown()
     }
+
+    private fun canInjectRelease(): Boolean = !stopped || releasingTerminalInputs.get() == true
 
     private fun shouldShowVirtualCursor(): Boolean =
         !stopped && !isPaused && !keymapProfile.disabled &&
