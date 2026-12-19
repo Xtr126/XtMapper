@@ -14,27 +14,50 @@ class KeymapConfigVirtualDesktopTest {
 
     private fun fakeContext(): Pair<Context, MutableMap<String, Any?>> {
         val storage = mutableMapOf<String, Any?>()
-        val editor = Proxy.newProxyInstance(
-            SharedPreferences.Editor::class.java.classLoader,
-            arrayOf(SharedPreferences.Editor::class.java)
-        ) { proxy, method, args ->
-            when (method.name) {
-                "putBoolean", "putFloat", "putInt", "putString" -> {
-                    storage[args[0] as String] = args[1]
-                    proxy
+
+        fun newEditor(): SharedPreferences.Editor {
+            val staged = mutableMapOf<String, Any?>()
+            val removals = mutableSetOf<String>()
+            var clear = false
+
+            return Proxy.newProxyInstance(
+                SharedPreferences.Editor::class.java.classLoader,
+                arrayOf(SharedPreferences.Editor::class.java)
+            ) { proxy, method, args ->
+                when (method.name) {
+                    "putBoolean", "putFloat", "putInt", "putString" -> {
+                        val key = args[0] as String
+                        removals.remove(key)
+                        staged[key] = args[1]
+                        proxy
+                    }
+                    "remove" -> {
+                        val key = args[0] as String
+                        staged.remove(key)
+                        removals.add(key)
+                        proxy
+                    }
+                    "clear" -> {
+                        staged.clear()
+                        removals.clear()
+                        clear = true
+                        proxy
+                    }
+                    "commit", "apply" -> {
+                        if (clear) {
+                            storage.clear()
+                            clear = false
+                        }
+                        removals.forEach { storage.remove(it) }
+                        removals.clear()
+                        storage.putAll(staged)
+                        staged.clear()
+                        if (method.name == "commit") true else null
+                    }
+                    else -> proxy
                 }
-                "remove" -> {
-                    storage.remove(args[0] as String)
-                    proxy
-                }
-                "clear" -> {
-                    storage.clear()
-                    proxy
-                }
-                "commit", "apply" -> true
-                else -> proxy
-            }
-        } as SharedPreferences.Editor
+            } as SharedPreferences.Editor
+        }
 
         val prefs = Proxy.newProxyInstance(
             SharedPreferences::class.java.classLoader,
@@ -47,7 +70,7 @@ class KeymapConfigVirtualDesktopTest {
                 "getInt" -> (storage[args[0] as String] as? Int) ?: (args[1] as Int)
                 "getString" -> (storage[args[0] as String] as? String) ?: (args[1] as? String)
                 "contains" -> storage.containsKey(args[0] as String)
-                "edit" -> editor
+                "edit" -> newEditor()
                 else -> null
             }
         } as SharedPreferences
@@ -80,5 +103,48 @@ class KeymapConfigVirtualDesktopTest {
 
         reloaded.setUseVirtualDesktop(false)
         assertFalse(KeymapConfig(context).useVirtualDesktop)
+    }
+
+    @Test
+    fun applySharedPrefsDoesNotOverwriteVirtualDesktopToggle() {
+        val (context, storage) = fakeContext()
+
+        val stale = KeymapConfig(context)
+        assertFalse(stale.useVirtualDesktop)
+
+        KeymapConfig(context).setUseVirtualDesktop(true)
+        assertEquals(true, storage[KeymapConfig.PREF_USE_VIRTUAL_DESKTOP])
+
+        stale.mouseSensitivity = 3.0f
+        stale.applySharedPrefs(saveShortcutKeys = false)
+        assertEquals(true, storage[KeymapConfig.PREF_USE_VIRTUAL_DESKTOP])
+        assertTrue(KeymapConfig(context).useVirtualDesktop)
+        assertEquals(3.0f, KeymapConfig(context).mouseSensitivity!!, 0.0001f)
+
+        stale.rightClickMouseAim = false
+        stale.applySharedPrefs(saveShortcutKeys = true)
+        assertEquals(true, storage[KeymapConfig.PREF_USE_VIRTUAL_DESKTOP])
+        assertTrue(KeymapConfig(context).useVirtualDesktop)
+        assertFalse(KeymapConfig(context).rightClickMouseAim)
+    }
+
+    @Test
+    fun fakeEditorStagesWritesUntilApplyOrCommit() {
+        val (context, storage) = fakeContext()
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+        val editor = prefs.edit()
+        editor.putBoolean(KeymapConfig.PREF_USE_VIRTUAL_DESKTOP, true)
+        assertFalse(storage.containsKey(KeymapConfig.PREF_USE_VIRTUAL_DESKTOP))
+
+        editor.apply()
+        assertEquals(true, storage[KeymapConfig.PREF_USE_VIRTUAL_DESKTOP])
+
+        val second = prefs.edit()
+        second.putBoolean(KeymapConfig.PREF_USE_VIRTUAL_DESKTOP, false)
+        assertEquals(true, storage[KeymapConfig.PREF_USE_VIRTUAL_DESKTOP])
+
+        assertTrue(second.commit())
+        assertEquals(false, storage[KeymapConfig.PREF_USE_VIRTUAL_DESKTOP])
     }
 }
