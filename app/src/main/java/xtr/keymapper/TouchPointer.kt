@@ -430,7 +430,7 @@ class TouchPointer : Service() {
         activityRemoteCallback = false
         if (mService != null) try {
             mService!!.unregisterActivityObserver(mActivityObserverCallback)
-            mService!!.stopServer()
+            RemoteServiceHelper.stopKeymapperServer(mService!!)
         } catch (e: Exception) {
             Log.e("stopServer", e.toString(), e)
         }
