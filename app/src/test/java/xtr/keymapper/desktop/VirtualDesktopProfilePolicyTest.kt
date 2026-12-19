@@ -288,4 +288,48 @@ class VirtualDesktopProfilePolicyTest {
         assertTrue(assigned.explicitlySelected)
         assertFalse(assigned.consumedPendingProfile)
     }
+
+    @Test
+    fun shouldPreservePausedStateOnlyForManualPauseOnCreateAndEdit() {
+        val enabledDefault = createProfiles(
+            mutableMapOf(KeymapProfiles.DEFAULT_PROFILE_NAME to setOf("APPLICATION ", "ENABLED"))
+        )
+        val missingDefault = createProfiles()
+        val disabledDefault = createProfiles(
+            mutableMapOf(KeymapProfiles.DEFAULT_PROFILE_NAME to setOf("APPLICATION "))
+        )
+
+        // Manual pause on an enabled fallback Default -> preserve paused state.
+        assertTrue(
+            VirtualDesktopActivity.shouldPreservePausedStateOnCreateAndEdit(
+                currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+                sessionIsPaused = true,
+                profiles = enabledDefault,
+            )
+        )
+        // Running on enabled fallback Default -> do not pause.
+        assertFalse(
+            VirtualDesktopActivity.shouldPreservePausedStateOnCreateAndEdit(
+                currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+                sessionIsPaused = false,
+                profiles = enabledDefault,
+            )
+        )
+        // Missing Default is paused only because parse(null).disabled == true -> newly created enabled profile runs.
+        assertFalse(
+            VirtualDesktopActivity.shouldPreservePausedStateOnCreateAndEdit(
+                currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+                sessionIsPaused = true,
+                profiles = missingDefault,
+            )
+        )
+        // Disabled existing profile is not a manual pause override (and remains disabled via reloadProfile).
+        assertFalse(
+            VirtualDesktopActivity.shouldPreservePausedStateOnCreateAndEdit(
+                currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+                sessionIsPaused = true,
+                profiles = disabledDefault,
+            )
+        )
+    }
 }
