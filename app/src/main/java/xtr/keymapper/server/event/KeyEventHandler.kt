@@ -40,6 +40,8 @@ class KeyEventHandler(
     private val heldModifiers = mutableSetOf<String>()
     private val macroLock = Any()
     private val playback = mutableMapOf<String, Thread>()
+    private val activeMacroPids = mutableSetOf<Int>()
+    private var nextMacroPid = MACRO_POINTER_ID_BASE
 
     fun init() {
         mHandlerThread = HandlerThread("events").also { it.start() }
@@ -85,11 +87,9 @@ class KeyEventHandler(
         eventHandler?.removeCallbacksAndMessages(null)
         shiftKeyHandlers?.forEach { it.stop(mInput, pidProvider) }
         synchronized(macroLock) {
-            playback.forEach { (macroId, thread) ->
-                thread.interrupt()
-                pidProvider.releasePidFor(macroId)
-            }
+            playback.values.forEach { it.interrupt() }
             playback.clear()
+            activeMacroPids.clear()
         }
         synchronized(heldModifiers) {
             heldModifiers.clear()
@@ -161,11 +161,21 @@ class KeyEventHandler(
             }
     }
 
+    private fun allocateMacroPidLocked(): Int {
+        var candidate = nextMacroPid
+        while (candidate in activeMacroPids) {
+            candidate = if (candidate == Int.MAX_VALUE) MACRO_POINTER_ID_BASE else candidate + 1
+        }
+        nextMacroPid = if (candidate == Int.MAX_VALUE) MACRO_POINTER_ID_BASE else candidate + 1
+        activeMacroPids.add(candidate)
+        return candidate
+    }
+
     private fun startCancellableMacro(id: String, macro: Macro) {
         synchronized(macroLock) {
             if (id in playback) return
-            val pid = pidProvider.getPid(id)
-            playback[id] = Thread({
+            val pid = allocateMacroPidLocked()
+            val thread = Thread({
                 val current = Thread.currentThread()
                 try {
                     macro.runMacro(mInput, pid) { x, y, action, pointerId ->
@@ -177,11 +187,13 @@ class KeyEventHandler(
                     synchronized(macroLock) {
                         if (playback[id] == current) {
                             playback.remove(id)
-                            pidProvider.releasePidFor(id)
+                            activeMacroPids.remove(pid)
                         }
                     }
                 }
-            }, "xtmapper-macro").also { it.start() }
+            }, "xtmapper-macro")
+            playback[id] = thread
+            thread.start()
         }
     }
 
@@ -285,5 +297,11 @@ class KeyEventHandler(
                 }
             }
         }
+    }
+
+    companion object {
+        // Keep cancellable macro pointer IDs disjoint from direct keys (0..35+),
+        // mouse pointers (36..38), dpad pointers (39..41), and PidProvider (0+).
+        internal const val MACRO_POINTER_ID_BASE = 1_000_000
     }
 }
