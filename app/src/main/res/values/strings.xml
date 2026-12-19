@@ -185,4 +185,6 @@
     <string name="vd_setup_title" tools:ignore="MissingTranslation">Privileged Access Required</string>
     <string name="vd_setup_open_main" tools:ignore="MissingTranslation">Main Screen</string>
     <string name="vd_setup_authorize_shizuku" tools:ignore="MissingTranslation">Authorize Shizuku</string>
+    <string name="profile_name_exists" tools:ignore="MissingTranslation">A profile with this name already exists.</string>
+    <string name="profile_name_invalid" tools:ignore="MissingTranslation">Enter a valid profile name.</string>
 </resources>
