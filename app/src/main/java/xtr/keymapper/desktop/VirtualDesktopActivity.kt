@@ -520,8 +520,18 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
                     windowMode = DialogWindowMode.ACTIVITY,
                 ) { created ->
                     if (isFinishing || isDestroyed || state.handle.isClosed) return@createNewProfileForApp
-                    switchWindowProfile(state, created, designateForApp = true)
-                    openInWindowEditor(state)
+                    val preservePausedState = shouldPreservePausedStateOnCreateAndEdit(
+                        currentProfileName = state.profileName,
+                        sessionIsPaused = state.session?.isPaused ?: false,
+                        profiles = KeymapProfiles(this),
+                    )
+                    switchWindowProfile(
+                        state,
+                        created,
+                        designateForApp = true,
+                        preservePausedState = preservePausedState,
+                    )
+                    openInWindowEditor(state, pausedBeforeEditorOverride = preservePausedState)
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -533,9 +543,12 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             .show()
     }
 
-    private fun openInWindowEditor(state: WindowKeymapState) {
+    private fun openInWindowEditor(
+        state: WindowKeymapState,
+        pausedBeforeEditorOverride: Boolean? = null,
+    ) {
         val session = state.session
-        state.pausedBeforeEditor = session?.isPaused ?: false
+        state.pausedBeforeEditor = pausedBeforeEditorOverride ?: (session?.isPaused ?: false)
         session?.setPaused(true)
         state.controlsHud?.closeEditor()
         state.controlsHud = null
@@ -602,13 +615,14 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         state: WindowKeymapState,
         profileName: String,
         designateForApp: Boolean,
+        preservePausedState: Boolean = false,
     ) {
         if (designateForApp) {
             KeymapProfiles(this).setDesignatedProfileForApp(state.handle.packageName, profileName)
         }
         state.profileName = profileName
         state.profileExplicitlySelected = true
-        state.session?.reloadProfile(profileName, preservePausedState = false)
+        state.session?.reloadProfile(profileName, preservePausedState = preservePausedState)
         refreshControlsHud(state)
         Toast.makeText(
             this,
@@ -718,6 +732,18 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             if (!currentExists) return true
             return currentProfileName == KeymapProfiles.DEFAULT_PROFILE_NAME &&
                 !profileExplicitlySelected
+        }
+
+        internal fun shouldPreservePausedStateOnCreateAndEdit(
+            currentProfileName: String,
+            sessionIsPaused: Boolean,
+            profiles: KeymapProfiles,
+        ): Boolean {
+            if (!sessionIsPaused) return false
+            if (isReservedProfileKey(currentProfileName) || !profiles.profileExists(currentProfileName)) {
+                return false
+            }
+            return !profiles.getProfile(currentProfileName, false).disabled
         }
     }
 }
