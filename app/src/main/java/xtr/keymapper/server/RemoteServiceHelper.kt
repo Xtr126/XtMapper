@@ -55,6 +55,8 @@ object RemoteServiceHelper {
     )
 
     private val desktopClients = HashMap<Any, DesktopClientRecord>()
+    private val retiringBinders = HashSet<IBinder>()
+    private val activeRootConnections = HashMap<IBinder, RemoteServiceConnection>()
     private var desktopClientRequestId = 0L
 
     @Volatile
@@ -182,31 +184,66 @@ object RemoteServiceHelper {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             Log.i("xtmapper-startup", "onServiceConnected: component=$name alive=${service.isBinderAlive}")
             connectedBinder = service
-            if (requestGeneration != backendGeneration ||
-                (enforceModeMatch && requestedShizuku != useShizuku)
-            ) {
+            val staleOrRetiring = synchronized(backendLock) {
+                val retiring = service in retiringBinders
+                val stale = requestGeneration != backendGeneration ||
+                    (enforceModeMatch && requestedShizuku != useShizuku)
+                if (stale || retiring) retiring else null
+            }
+            if (staleOrRetiring != null) {
                 releaseStaleBinding(service)
+                if (staleOrRetiring) cb.onConnection(null)
                 return
             }
 
-
             val remote = IRemoteService.Stub.asInterface(service)
-            RemoteServiceHelper.service = remote
-            forceSelectedBackend = false
+            val rejectedAsRetiring = synchronized(backendLock) {
+                if (service in retiringBinders) {
+                    true
+                } else {
+                    RemoteServiceHelper.service = remote
+                    forceSelectedBackend = false
+                    if (!requestedShizuku) {
+                        activeRootConnections[service] = this
+                    }
+                    false
+                }
+            }
+            if (rejectedAsRetiring) {
+                releaseStaleBinding(service)
+                cb.onConnection(null)
+                return
+            }
             try {
                 service.linkToDeath({
                     synchronized(backendLock) {
+                        retiringBinders.remove(service)
+                        activeRootConnections.remove(service)
                         if (RemoteServiceHelper.service?.asBinder() == service) {
                             RemoteServiceHelper.service = null
                         }
                         desktopClients.entries.removeAll { it.value.binder == service }
                     }
                 }, 0)
-            } catch (_: RemoteException) {}
+            } catch (_: RemoteException) {
+                synchronized(backendLock) {
+                    retiringBinders.remove(service)
+                    activeRootConnections.remove(service)
+                    if (RemoteServiceHelper.service?.asBinder() == service) {
+                        RemoteServiceHelper.service = null
+                    }
+                    desktopClients.entries.removeAll { it.value.binder == service }
+                }
+            }
             cb.onConnection(remote)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
+            connectedBinder?.let { binder ->
+                synchronized(backendLock) {
+                    activeRootConnections.remove(binder, this)
+                }
+            }
             if (requestGeneration != backendGeneration ||
                 (enforceModeMatch && requestedShizuku != useShizuku)
             ) {
@@ -490,7 +527,10 @@ object RemoteServiceHelper {
         val forceBackend = forceSelectedBackend
 
         val activePointerService = TouchPointer.activeInstance?.mService
-        if (!forceBackend && activePointerService != null && activePointerService.asBinder().isBinderAlive) {
+        if (!forceBackend && activePointerService != null &&
+            activePointerService.asBinder().isBinderAlive &&
+            !isBinderRetiring(activePointerService.asBinder())
+        ) {
             service = activePointerService
             Log.i("xtmapper-startup", "getInstance: using active TouchPointer service")
             callback.onConnection(activePointerService)
@@ -505,7 +545,9 @@ object RemoteServiceHelper {
 
         if (!forceBackend) {
             val existing = service
-            if (existing != null && existing.asBinder().isBinderAlive) {
+            if (existing != null && existing.asBinder().isBinderAlive &&
+                !isBinderRetiring(existing.asBinder())
+            ) {
                 Log.i("xtmapper-startup", "getInstance: using cached service Binder")
                 callback.onConnection(existing)
                 return
@@ -542,18 +584,27 @@ object RemoteServiceHelper {
         }
     }
 
+    private fun isBinderRetiring(binder: IBinder): Boolean =
+        synchronized(backendLock) { binder in retiringBinders }
+
+    private fun markBinderRetiringLocked(binder: IBinder): RemoteServiceConnection? {
+        retiringBinders.add(binder)
+        if (service?.asBinder() == binder) {
+            service = null
+        }
+        return activeRootConnections.remove(binder)
+    }
+
     @JvmStatic
     fun stopKeymapperServer(target: IRemoteService) {
         val binder = target.asBinder()
+        var rootConnToUnbind: RemoteServiceConnection? = null
         val keepDaemonAlive = synchronized(backendLock) {
             if (hasDesktopClientsForBinderLocked(binder)) {
                 true
             } else {
-                if (shellServiceBinder != binder &&
-                    systemAppServiceBinder != binder &&
-                    service?.asBinder() == binder
-                ) {
-                    service = null
+                if (shellServiceBinder != binder && systemAppServiceBinder != binder) {
+                    rootConnToUnbind = markBinderRetiringLocked(binder)
                 }
                 false
             }
@@ -561,7 +612,21 @@ object RemoteServiceHelper {
         if (keepDaemonAlive) {
             target.stopInputServer()
         } else {
-            target.stopServer()
+            val unbindConn = rootConnToUnbind
+            if (unbindConn != null) {
+                val doUnbind = { runCatching { RootService.unbind(unbindConn) } }
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    doUnbind()
+                } else {
+                    Handler(Looper.getMainLooper()).post { doUnbind() }
+                }
+            }
+            try {
+                target.stopServer()
+            } catch (e: Throwable) {
+                synchronized(backendLock) { retiringBinders.remove(binder) }
+                throw e
+            }
         }
     }
 
@@ -612,27 +677,42 @@ object RemoteServiceHelper {
 
     private fun stopIdleServiceAsync(target: IRemoteService) {
         val binder = target.asBinder()
-        Thread({
-            runCatching {
-                val shouldStop = synchronized(backendLock) {
-                    val idle = !hasDesktopClientsForBinderLocked(binder) &&
-                        !isKeymappingActiveForBinderLocked(binder) &&
-                        shellServiceBinder != binder &&
-                        systemAppServiceBinder != binder
-                    if (idle && binder.isBinderAlive && service?.asBinder() == binder) {
-                        service = null
+        val rootConnToUnbind: RemoteServiceConnection? = synchronized(backendLock) {
+            val idle = !hasDesktopClientsForBinderLocked(binder) &&
+                !isKeymappingActiveForBinderLocked(binder) &&
+                shellServiceBinder != binder &&
+                systemAppServiceBinder != binder &&
+                binder !in retiringBinders
+            if (!idle || !binder.isBinderAlive) return
+            markBinderRetiringLocked(binder)
+        }
+        val dispatchStop = {
+            Thread({
+                try {
+                    if (binder.isBinderAlive) {
+                        target.stopServer()
+                    } else {
+                        synchronized(backendLock) { retiringBinders.remove(binder) }
                     }
-                    idle
+                } catch (e: Throwable) {
+                    synchronized(backendLock) { retiringBinders.remove(binder) }
+                    Log.w("xtmapper-startup", "Failed to stop idle remote service after desktop release", e)
                 }
-                if (shouldStop && binder.isBinderAlive) {
-                    target.stopServer()
-                }
-            }.onFailure {
-                Log.w("xtmapper-startup", "Failed to stop idle remote service after desktop release", it)
+            }, "xtmapper-desktop-service-stop").apply {
+                isDaemon = true
+                start()
             }
-        }, "xtmapper-desktop-service-stop").apply {
-            isDaemon = true
-            start()
+        }
+        if (rootConnToUnbind != null) {
+            // Unbind on the main thread first so libsu drops its cached root service record
+            // before stopServer() tears down the process.
+            Handler(Looper.getMainLooper()).post {
+                runCatching { RootService.unbind(rootConnToUnbind) }
+                    .onFailure { Log.w("xtmapper-startup", "Failed to unbind retiring root service", it) }
+                dispatchStop()
+            }
+        } else {
+            dispatchStop()
         }
     }
 
@@ -696,7 +776,10 @@ object RemoteServiceHelper {
         }
 
         val activePointerService = TouchPointer.activeInstance?.mService
-        if (!forceBackend && activePointerService != null && activePointerService.asBinder().isBinderAlive) {
+        if (!forceBackend && activePointerService != null &&
+            activePointerService.asBinder().isBinderAlive &&
+            !isBinderRetiring(activePointerService.asBinder())
+        ) {
             service = activePointerService
             deliver(activePointerService)
             return
@@ -711,7 +794,9 @@ object RemoteServiceHelper {
 
         if (!forceBackend) {
             val existing = service
-            if (existing != null && existing.asBinder().isBinderAlive) {
+            if (existing != null && existing.asBinder().isBinderAlive &&
+                !isBinderRetiring(existing.asBinder())
+            ) {
                 deliver(existing)
                 return
             }
