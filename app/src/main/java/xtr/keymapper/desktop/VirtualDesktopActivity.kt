@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -31,7 +30,6 @@ import xtr.compound.server.RemoteServiceHelper
 import xtr.keymapper.BuildConfig
 import xtr.keymapper.R
 import xtr.keymapper.activity.MainActivity
-import xtr.keymapper.databinding.CursorBinding
 import xtr.keymapper.editor.EditorCallback
 import xtr.keymapper.editor.EditorUI
 import xtr.keymapper.keymap.KeymapConfig
@@ -67,7 +65,6 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         var session: VirtualDisplayInputSession? = null
         var activeEditor: EditorUI? = null
         var controlsHud: EditorUI? = null
-        var cursorView: View? = null
         var toggleButton: MaterialButton? = null
         var profileButton: MaterialButton? = null
         var editButton: MaterialButton? = null
@@ -105,7 +102,6 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
 
         override fun onWindowDisplayReady(window: HostedWindowHandle, displayId: Int, width: Int, height: Int) {
             val state = windowStates[window] ?: return
-            attachCursorView(state)
             createOrReplaceInputSession(state, displayId, width, height)
             refreshControlsHud(state)
         }
@@ -139,8 +135,6 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             state.activeEditor = null
             state.session?.stop()
             state.session = null
-            state.cursorView?.let { (it.parent as? ViewGroup)?.removeView(it) }
-            state.cursorView = null
         }
 
         override fun onWindowTouchEvent(window: HostedWindowHandle, view: View, event: MotionEvent): Boolean {
@@ -399,17 +393,6 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         button.iconTint = ColorStateList.valueOf(tint)
     }
 
-    private fun attachCursorView(state: WindowKeymapState) {
-        state.cursorView?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        val view = CursorBinding.inflate(LayoutInflater.from(themedContext)).root
-        view.isClickable = false
-        view.isFocusable = false
-        view.visibility = View.GONE
-        state.handle.overlayContainer.addView(view)
-        view.bringToFront()
-        state.cursorView = view
-    }
-
     private fun createOrReplaceInputSession(
         state: WindowKeymapState,
         displayId: Int,
@@ -437,19 +420,12 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
                     updateToggleButtonAppearance(state, paused)
                 }
 
-                override fun onSetCursorVisible(visible: Boolean) {
-                    val cursor = state.cursorView ?: return
-                    cursor.visibility = if (visible && state.activeEditor == null) View.VISIBLE else View.GONE
-                    if (visible) cursor.bringToFront()
-                }
+                // The host system pointer is already visible over the virtual display.
+                override fun onSetCursorVisible(visible: Boolean) = Unit
 
-                override fun onMoveCursorX(x: Int) {
-                    state.cursorView?.x = x.toFloat()
-                }
+                override fun onMoveCursorX(x: Int) = Unit
 
-                override fun onMoveCursorY(y: Int) {
-                    state.cursorView?.y = y.toFloat()
-                }
+                override fun onMoveCursorY(y: Int) = Unit
 
                 override fun onPointerCaptureUnavailable() {
                     Toast.makeText(
@@ -483,7 +459,6 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         )
         state.controlsHud = hud
         hud.showControlsInContainer(state.handle.overlayContainer, config.showControlsOpacity)
-        state.cursorView?.bringToFront()
     }
 
     private fun toggleInWindowEditor(state: WindowKeymapState) {
@@ -552,7 +527,6 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         session?.setPaused(true)
         state.controlsHud?.closeEditor()
         state.controlsHud = null
-        state.cursorView?.visibility = View.GONE
 
         val composeView = ComposeView(themedContext)
         val editor = EditorUI(

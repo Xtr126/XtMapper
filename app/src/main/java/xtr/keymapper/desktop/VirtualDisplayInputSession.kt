@@ -112,8 +112,8 @@ class VirtualDisplayInputSession(
     private var viewportWidth = initialWidth.coerceAtLeast(1)
     private var viewportHeight = initialHeight.coerceAtLeast(1)
     private var currentPointerMode = KeymapConfig.POINTER_OVERLAY
-    private val usesHostCursor: Boolean
-        get() = keymapConfig.usePhysicalWaylandShortcuts
+    // The host virtual desktop window already displays the system pointer, so avoid drawing a duplicate overlay cursor.
+    private val usesHostCursor: Boolean = true
 
     val touchJitter = TouchJitter(keymapConfig.touchJitter, keymapConfig.touchJitterSpread)
 
@@ -137,8 +137,10 @@ class VirtualDisplayInputSession(
         }
 
         override fun enablePointer() {
-            mainHandler.post {
-                if (!stopped) callbacks.onSetCursorVisible(shouldShowVirtualCursor())
+            if (!usesHostCursor) {
+                mainHandler.post {
+                    if (!stopped) callbacks.onSetCursorVisible(shouldShowVirtualCursor())
+                }
             }
         }
 
@@ -147,11 +149,15 @@ class VirtualDisplayInputSession(
         }
 
         override fun setCursorX(x: Int) {
-            mainHandler.post { if (!stopped) callbacks.onMoveCursorX(x) }
+            if (!usesHostCursor) {
+                mainHandler.post { if (!stopped) callbacks.onMoveCursorX(x) }
+            }
         }
 
         override fun setCursorY(y: Int) {
-            mainHandler.post { if (!stopped) callbacks.onMoveCursorY(y) }
+            if (!usesHostCursor) {
+                mainHandler.post { if (!stopped) callbacks.onMoveCursorY(y) }
+            }
         }
 
         override fun alertKeyboardBlocked(blocked: Boolean) = Unit
@@ -203,8 +209,10 @@ class VirtualDisplayInputSession(
         keyEventHandler.init()
         isPaused = keymapProfile.disabled || requestedPaused
         callbacks.onSetCursorVisible(shouldShowVirtualCursor())
-        callbacks.onMoveCursorX(mouseEventHandler.x1)
-        callbacks.onMoveCursorY(mouseEventHandler.y1)
+        if (!usesHostCursor) {
+            callbacks.onMoveCursorX(mouseEventHandler.x1)
+            callbacks.onMoveCursorY(mouseEventHandler.y1)
+        }
         callbacks.onPausedChanged(isPaused)
     }
 
