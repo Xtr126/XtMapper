@@ -306,7 +306,6 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         private var active = false
         private var value = 0f
         private var delayMs = 50L
-        @Volatile
         private var closed = false
 
         init {
@@ -314,62 +313,76 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
             handler = Handler(looper)
         }
 
+        @Synchronized
         fun onScrollEvent(x: Float, y: Float, value: Float) {
+            if (closed) return
             event.x = x
             event.y = y
             this.value += value
-            if (!active) handler.post(::scroll)
+            if (!active && this.value != 0f) {
+                active = true
+                if (!handler.post(::scroll)) {
+                    active = false
+                }
+            }
         }
 
         @Synchronized
         fun close() {
             closed = true
+            value = 0f
+            active = false
             quit()
             interrupt()
         }
 
         private fun scroll() {
-            active = true
-            if (value > 0) {
-                event.value = 0.02f
-                while (!closed && value > 0) {
-                    value -= event.value
-                    next()
-                }
-            } else if (value < 0) {
-                event.value = -0.02f
-                while (!closed && value < 0) {
-                    value -= event.value
-                    next()
-                }
-            }
-            active = false
-            delayMs = 50L
-        }
-
-        private fun next() {
             try {
-                sleep(delayMs)
-                var step = event.value
-                val remaining = abs(value)
-                when {
-                    remaining > 4 -> {
-                        delayMs = 1L
-                        step *= remaining - 1
+                while (true) {
+                    val sleepMs: Long
+                    val unit: Float
+                    synchronized(this) {
+                        if (closed || value == 0f) {
+                            active = false
+                            delayMs = 50L
+                            return
+                        }
+                        val remainingBefore = value
+                        unit = if (remainingBefore > 0f) 0.02f else -0.02f
+                        value = if (abs(remainingBefore) <= abs(unit)) 0f else remainingBefore - unit
+                        sleepMs = delayMs
                     }
-                    remaining > 2.5 -> {
-                        delayMs = 1L
-                        step *= 2
+                    sleep(sleepMs)
+                    synchronized(this) {
+                        if (closed) {
+                            active = false
+                            delayMs = 50L
+                            return
+                        }
+                        var step = unit
+                        val remaining = abs(value)
+                        when {
+                            remaining > 4 -> {
+                                delayMs = 1L
+                                step *= remaining - 1
+                            }
+                            remaining > 2.5 -> {
+                                delayMs = 1L
+                                step *= 2
+                            }
+                            remaining > 1.5 -> delayMs = 1L
+                            remaining > 0.9 -> delayMs = 3L
+                            remaining > 0.4 -> delayMs = 6L
+                            remaining > 0.1 -> delayMs = 10L
+                        }
+                        injectScrollStep(event.x, event.y, step)
                     }
-                    remaining > 1.5 -> delayMs = 1L
-                    remaining > 0.9 -> delayMs = 3L
-                    remaining > 0.4 -> delayMs = 6L
-                    remaining > 0.1 -> delayMs = 10L
-                }
-                synchronized(this) {
-                    if (!closed) injectScrollStep(event.x, event.y, step)
                 }
             } catch (_: InterruptedException) {
+                synchronized(this) {
+                    active = false
+                    delayMs = 50L
+                }
             }
         }
     }
