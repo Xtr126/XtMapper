@@ -45,6 +45,19 @@ object RemoteServiceHelper {
     private var shellServiceBinder: IBinder? = null
 
     @Volatile
+    private var systemAppServiceBinder: IBinder? = null
+
+    private class DesktopClientRecord(
+        val requestId: Long,
+        var binder: IBinder? = null,
+        var service: IRemoteService? = null,
+        var isSystemApp: Boolean = false,
+    )
+
+    private val desktopClients = HashMap<Any, DesktopClientRecord>()
+    private var desktopClientRequestId = 0L
+
+    @Volatile
     private var shellServiceAuthenticationPending = false
     private val nativeShellServiceReady = mutableStateOf(false)
     private val nativeShellCaptureEnabled = mutableStateOf(false)
@@ -119,6 +132,7 @@ object RemoteServiceHelper {
             shellAuthenticationRequestId++
             shellServiceAuthenticationPending = false
             shellServiceBinder = null
+            systemAppServiceBinder = null
             nativeShellServiceReady.value = false
             nativeShellCaptureEnabled.value = false
             service = null
@@ -181,8 +195,11 @@ object RemoteServiceHelper {
             forceSelectedBackend = false
             try {
                 service.linkToDeath({
-                    if (RemoteServiceHelper.service?.asBinder() == service) {
-                        RemoteServiceHelper.service = null
+                    synchronized(backendLock) {
+                        if (RemoteServiceHelper.service?.asBinder() == service) {
+                            RemoteServiceHelper.service = null
+                        }
+                        desktopClients.entries.removeAll { it.value.binder == service }
                     }
                 }, 0)
             } catch (_: RemoteException) {}
@@ -440,13 +457,21 @@ object RemoteServiceHelper {
     }
 
     private fun getInstanceAsSystemApp(context: Context, callback: RootRemoteServiceCallback?) {
-        if (service == null) {
-            val mService = RemoteService(context.applicationContext)
-            mService.startedFromShell = true
-            service = mService
+        val systemService = synchronized(backendLock) {
+            val existing = service
+            val resolved = if (existing != null && existing.asBinder().isBinderAlive) {
+                existing
+            } else {
+                RemoteService(context.applicationContext).also {
+                    it.startedFromShell = true
+                    service = it
+                }
+            }
+            systemAppServiceBinder = resolved.asBinder()
+            forceSelectedBackend = false
+            resolved
         }
-        forceSelectedBackend = false
-        callback?.onConnection(service)
+        callback?.onConnection(systemService)
     }
 
     @JvmStatic
@@ -518,14 +543,154 @@ object RemoteServiceHelper {
     }
 
     @JvmStatic
+    fun stopKeymapperServer(target: IRemoteService) {
+        val binder = target.asBinder()
+        val keepDaemonAlive = synchronized(backendLock) {
+            if (hasDesktopClientsForBinderLocked(binder)) {
+                true
+            } else {
+                if (shellServiceBinder != binder &&
+                    systemAppServiceBinder != binder &&
+                    service?.asBinder() == binder
+                ) {
+                    service = null
+                }
+                false
+            }
+        }
+        if (keepDaemonAlive) {
+            target.stopInputServer()
+        } else {
+            target.stopServer()
+        }
+    }
+
+    @JvmStatic
+    fun releaseVirtualDesktopClient(clientToken: Any) {
+        val idleServiceToStop: IRemoteService? = synchronized(backendLock) {
+            val entry = desktopClients.remove(clientToken) ?: return
+            val binder = entry.binder ?: return@synchronized null
+            val remote = entry.service ?: return@synchronized null
+            if (entry.isSystemApp ||
+                shellServiceBinder == binder ||
+                systemAppServiceBinder == binder ||
+                hasDesktopClientsForBinderLocked(binder) ||
+                isKeymappingActiveForBinderLocked(binder)
+            ) {
+                return@synchronized null
+            }
+            remote
+        }
+        if (idleServiceToStop != null) {
+            stopIdleServiceAsync(idleServiceToStop)
+        }
+    }
+
+    private fun hasDesktopClientsForBinderLocked(binder: IBinder): Boolean {
+        val iterator = desktopClients.entries.iterator()
+        var held = false
+        while (iterator.hasNext()) {
+            val record = iterator.next().value
+            val recordBinder = record.binder
+            if (recordBinder != null && !recordBinder.isBinderAlive) {
+                iterator.remove()
+                continue
+            }
+            if (recordBinder == null || recordBinder == binder) {
+                held = true
+            }
+        }
+        return held
+    }
+
+    private fun isKeymappingActiveForBinderLocked(binder: IBinder): Boolean {
+        val active = TouchPointer.activeInstance ?: return false
+        val pointerService = active.mService ?: return true
+        val pointerBinder = pointerService.asBinder()
+        return pointerBinder == binder && pointerBinder.isBinderAlive
+    }
+
+    private fun stopIdleServiceAsync(target: IRemoteService) {
+        val binder = target.asBinder()
+        Thread({
+            runCatching {
+                val shouldStop = synchronized(backendLock) {
+                    val idle = !hasDesktopClientsForBinderLocked(binder) &&
+                        !isKeymappingActiveForBinderLocked(binder) &&
+                        shellServiceBinder != binder &&
+                        systemAppServiceBinder != binder
+                    if (idle && binder.isBinderAlive && service?.asBinder() == binder) {
+                        service = null
+                    }
+                    idle
+                }
+                if (shouldStop && binder.isBinderAlive) {
+                    target.stopServer()
+                }
+            }.onFailure {
+                Log.w("xtmapper-startup", "Failed to stop idle remote service after desktop release", it)
+            }
+        }, "xtmapper-desktop-service-stop").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    @JvmStatic
     fun getInstanceForVirtualDesktop(context: Context, callback: RootRemoteServiceCallback) {
+        getInstanceForVirtualDesktop(context, null, callback)
+    }
+
+    @JvmStatic
+    fun getInstanceForVirtualDesktop(
+        context: Context,
+        clientToken: Any?,
+        callback: RootRemoteServiceCallback,
+    ) {
         val config = KeymapConfig(context)
         val forceBackend = forceSelectedBackend
+        val requestId = if (clientToken != null) {
+            synchronized(backendLock) {
+                val id = ++desktopClientRequestId
+                desktopClients[clientToken] = DesktopClientRecord(requestId = id)
+                id
+            }
+        } else {
+            0L
+        }
+
+        fun deliver(remote: IRemoteService?, isSystemApp: Boolean = false) {
+            if (clientToken == null) {
+                callback.onConnection(remote)
+                return
+            }
+            var stopOrphan = false
+            synchronized(backendLock) {
+                val record = desktopClients[clientToken]
+                if (remote == null) {
+                    if (record != null && record.requestId == requestId) {
+                        desktopClients.remove(clientToken)
+                    }
+                } else if (record != null && record.requestId == requestId) {
+                    record.binder = remote.asBinder()
+                    record.service = remote
+                    record.isSystemApp = isSystemApp
+                } else if (record == null) {
+                    stopOrphan = !isSystemApp &&
+                        shellServiceBinder != remote.asBinder() &&
+                        systemAppServiceBinder != remote.asBinder()
+                }
+            }
+            callback.onConnection(remote)
+            if (stopOrphan && remote != null) {
+                stopIdleServiceAsync(remote)
+            }
+        }
 
         if (hasLiveShellService()) {
             val shell = service
             if (shell != null && shell.asBinder().isBinderAlive) {
-                callback.onConnection(shell)
+                deliver(shell)
                 return
             }
         }
@@ -533,19 +698,21 @@ object RemoteServiceHelper {
         val activePointerService = TouchPointer.activeInstance?.mService
         if (!forceBackend && activePointerService != null && activePointerService.asBinder().isBinderAlive) {
             service = activePointerService
-            callback.onConnection(activePointerService)
+            deliver(activePointerService)
             return
         }
 
         if (isSystemApp(context)) {
-            getInstanceAsSystemApp(context, callback)
+            getInstanceAsSystemApp(context) { systemService ->
+                deliver(systemService, isSystemApp = true)
+            }
             return
         }
 
         if (!forceBackend) {
             val existing = service
             if (existing != null && existing.asBinder().isBinderAlive) {
-                callback.onConnection(existing)
+                deliver(existing)
                 return
             }
         }
@@ -566,7 +733,7 @@ object RemoteServiceHelper {
         }
 
         if (chooseShizuku == null) {
-            callback.onConnection(null)
+            deliver(null)
             return
         }
 
@@ -577,7 +744,7 @@ object RemoteServiceHelper {
             null
         }
         val connection = RemoteServiceConnection(
-            callback,
+            { remote -> deliver(remote) },
             requestGeneration,
             chooseShizuku,
             shizukuArgs,

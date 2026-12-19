@@ -926,6 +926,14 @@ class RemoteService @JvmOverloads constructor(
     }
 
     /**
+     * Stops active keymapping input cleanup without shutting down Compound or exiting the daemon.
+     */
+    override fun stopInputServer() {
+        enforceCaller()
+        mHandler.post { stopServer(exitProcess = false) }
+    }
+
+    /**
      * Internal implementation to shut down input devices and cleanly terminate server operations.
      *
      * @param exitProcess Whether to exit the hosting process upon stopping.
@@ -1064,8 +1072,8 @@ class RemoteService @JvmOverloads constructor(
     }
 
     companion object {
-        // Keep the version distinct from daemons without getCompoundService().
-        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_004
+        // Keep the version distinct from daemons without stopInputServer().
+        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_005
         const val TAG = "xtmapper-server"
         private const val WAYLAND_INPUT_FOCUS = WaylandCaptureNative.MAPPED or
             WaylandCaptureNative.KEYBOARD_FOCUS or WaylandCaptureNative.POINTER_FOCUS

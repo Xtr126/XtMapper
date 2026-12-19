@@ -35,4 +35,5 @@ interface IRemoteService {
     boolean isNativeWaylandBackend() = 15;
     boolean isNativeWaylandCaptureEnabled() = 16;
     IBinder getCompoundService() = 17;
+    void stopInputServer() = 18;
 }
