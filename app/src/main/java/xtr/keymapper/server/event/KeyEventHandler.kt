@@ -220,10 +220,18 @@ class KeyEventHandler(
         return event
     }
 
+    internal fun updateModifierState(line: String) {
+        getEvent(line)?.let(::detectCtrlAltKeys)
+    }
+
     @Throws(RemoteException::class)
-    private fun handleKeyboardShortcuts(keycode: String): Boolean {
-        if (!(altKeyPressed || ctrlKeyPressed)) return false
-        val modifier = if (ctrlKeyPressed) KEY_CTRL else KEY_ALT
+    internal fun handleKeyboardShortcuts(
+        keycode: String,
+        ctrlPressed: Boolean = ctrlKeyPressed,
+        altPressed: Boolean = altKeyPressed,
+    ): Boolean {
+        if (!(altPressed || ctrlPressed)) return false
+        val modifier = if (ctrlPressed) KEY_CTRL else KEY_ALT
         val keymapConfig = mInput.keymapConfig
 
         if (keymapConfig.launchEditorShortcutKeyModifier == modifier)
