@@ -29,6 +29,7 @@ import xtr.keymapper.server.InputService
 import xtr.keymapper.server.TouchJitter
 import xtr.keymapper.server.event.KeyEventHandler
 import xtr.keymapper.server.event.MouseEventHandler
+import xtr.keymapper.server.pid.PointerId
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.math.abs
@@ -578,7 +579,8 @@ class VirtualDisplayInputSession(
         suppressedMouseButtons = suppressedMouseButtons or trackedMouseButtons
         trackedMouseButtons = 0
         mouseEventHandler.cancelWaylandActions()
-        injector.cancelTouches()
+        injector.cancelMouse()
+        injector.releaseTouchPointers(MOUSE_OWNED_POINTER_IDS)
         callbacks.onSetCursorVisible(shouldShowVirtualCursor())
     }
 
@@ -639,6 +641,12 @@ class VirtualDisplayInputSession(
     companion object {
         private const val TAG = "xtmapper-vd-session"
         private const val POINTER_CAPTURE_TIMEOUT_MS = 350L
+
+        private val MOUSE_OWNED_POINTER_IDS = listOf(
+            PointerId.pid1.id,
+            PointerId.pid2.id,
+            PointerId.pid3.id,
+        )
 
         private val MOUSE_BUTTON_MAP = listOf(
             MotionEvent.BUTTON_PRIMARY to BTN_MOUSE,
