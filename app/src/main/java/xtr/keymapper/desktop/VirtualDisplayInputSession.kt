@@ -158,6 +158,7 @@ class VirtualDisplayInputSession(
     override val isKeyboardBlocked: Boolean = false
 
     private val heldMappedKeys = LinkedHashSet<String>()
+    private val heldShortcutKeys = LinkedHashSet<String>()
     private var trackedMouseButtons = 0
     private var pointerCaptureRequested = false
     private var hasPointerCapture = false
@@ -298,38 +299,30 @@ class VirtualDisplayInputSession(
     fun onKeyEvent(event: KeyEvent): Boolean {
         if (stopped) return false
         val label = VirtualDisplayKeyTranslator.resolveEvdevKeyLabel(event) ?: return false
-        val effectiveCtrl = keyEventHandler.ctrlKeyPressed || event.isCtrlPressed
-        val effectiveAlt = keyEventHandler.altKeyPressed || event.isAltPressed
 
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount > 0) {
+                    if (label in heldShortcutKeys) return true
                     return !isPaused && label in heldMappedKeys
                 }
                 val actionLine = "EV_KEY $label DOWN"
-                if (isPaused || keymapProfile.disabled) {
-                    if (VirtualDisplayKeyTranslator.isModifierKeyLabel(label)) {
-                        keyEventHandler.handleKeyboardShortcutEvent(actionLine)
-                        return false
+                if (VirtualDisplayKeyTranslator.isModifierKeyLabel(label)) {
+                    keyEventHandler.updateModifierState(actionLine)
+                }
+                val effectiveCtrl = keyEventHandler.ctrlKeyPressed || event.isCtrlPressed
+                val effectiveAlt = keyEventHandler.altKeyPressed || event.isAltPressed
+
+                if (VirtualDisplayKeyTranslator.isShortcutTriggered(label, keymapConfig, effectiveCtrl, effectiveAlt)) {
+                    val dispatched = keyEventHandler.handleKeyboardShortcuts(label, effectiveCtrl, effectiveAlt)
+                    if (dispatched) {
+                        heldShortcutKeys.add(label)
+                        syncPointerCaptureState()
                     }
-                    if (VirtualDisplayKeyTranslator.isShortcutTriggered(label, keymapConfig, effectiveCtrl, effectiveAlt)) {
-                        keyEventHandler.handleKeyboardShortcutEvent(actionLine)
-                        return true
-                    }
-                    return false
+                    return dispatched
                 }
 
-                if (VirtualDisplayKeyTranslator.isModifierKeyLabel(label)) {
-                    keyEventHandler.handleKeyboardShortcutEvent(actionLine)
-                    val mapped = VirtualDisplayKeyTranslator.isKeyMapped(
-                        label, keymapProfile, keymapConfig, effectiveCtrl, effectiveAlt
-                    )
-                    if (mapped) {
-                        heldMappedKeys.add(label)
-                        keyEventHandler.handleEvent(actionLine)
-                        syncPointerCaptureState()
-                        return true
-                    }
+                if (isPaused || keymapProfile.disabled) {
                     return false
                 }
 
@@ -340,8 +333,6 @@ class VirtualDisplayInputSession(
                     return false
                 }
 
-                if (event.isCtrlPressed) keyEventHandler.ctrlKeyPressed = true
-                if (event.isAltPressed) keyEventHandler.altKeyPressed = true
                 heldMappedKeys.add(label)
                 keyEventHandler.handleEvent(actionLine)
                 syncPointerCaptureState()
@@ -351,13 +342,15 @@ class VirtualDisplayInputSession(
             KeyEvent.ACTION_UP -> {
                 val actionLine = "EV_KEY $label UP"
                 if (VirtualDisplayKeyTranslator.isModifierKeyLabel(label)) {
-                    keyEventHandler.handleKeyboardShortcutEvent(actionLine)
+                    keyEventHandler.updateModifierState(actionLine)
                 }
+                val wasShortcut = heldShortcutKeys.remove(label)
                 val wasHeld = heldMappedKeys.remove(label)
-                if (!wasHeld) return false
-                keyEventHandler.handleEvent(actionLine)
-                syncPointerCaptureState()
-                return true
+                if (wasHeld) {
+                    keyEventHandler.handleEvent(actionLine)
+                    syncPointerCaptureState()
+                }
+                return wasShortcut || wasHeld
             }
 
             else -> return false
@@ -598,6 +591,7 @@ class VirtualDisplayInputSession(
         releaseHeldInputs()
         keyEventHandler.stop()
         mouseEventHandler.stop()
+        heldShortcutKeys.clear()
         callbacks.onSetCursorVisible(false)
         ipcExecutor.shutdown()
     }
