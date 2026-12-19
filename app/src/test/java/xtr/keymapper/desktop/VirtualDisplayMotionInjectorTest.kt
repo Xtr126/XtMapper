@@ -310,6 +310,33 @@ class VirtualDisplayMotionInjectorTest {
     }
 
     @Test
+    fun hoverMoveIsDroppedWhileTouchOrMouseIsDown() {
+        val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { recorded += it },
+            uptimeClock = { 50L },
+        )
+        val mousePid = MouseEventHandler.pointerId.toLong()
+
+        // Dropped while a touch pointer is active.
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 10, 1.0f, 50f, 60f)
+        injector.injectTouch(MotionEvent.ACTION_HOVER_MOVE, 50, 1.0f, 12f, 34f)
+        assertEquals(1, recorded.size)
+
+        // Dropped while a mouse button is active even after touch lifts.
+        injector.injectTouch(MotionEvent.ACTION_UP, 10, 0.0f, 50f, 60f)
+        injector.injectMouseClick(mousePid, 100f, 200f, pressed = true, actionButton = MotionEvent.BUTTON_SECONDARY)
+        injector.injectTouch(MotionEvent.ACTION_HOVER_MOVE, 50, 1.0f, 12f, 34f)
+        assertEquals(4, recorded.size)
+
+        // Dispatched again once both touch and mouse streams are idle.
+        injector.injectMouseClick(mousePid, 100f, 200f, pressed = false, actionButton = MotionEvent.BUTTON_SECONDARY)
+        injector.injectTouch(MotionEvent.ACTION_HOVER_MOVE, 50, 1.0f, 12f, 34f)
+        assertEquals(7, recorded.size)
+        assertEquals(MotionEvent.ACTION_HOVER_MOVE, recorded.last().action)
+    }
+
+    @Test
     fun cancelMouseAndReleaseTouchPointersLeaveOtherFingersActive() {
         val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
         var time = 300L
