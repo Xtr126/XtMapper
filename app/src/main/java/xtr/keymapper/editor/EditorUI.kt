@@ -419,7 +419,7 @@ class EditorUI(
     private fun addMacro() {
         // Stop a previous floating-key capture before macro recording consumes key events.
         keyInFocus = null
-        cancelMacroRecording()
+        cancelMacroRecording(clearPendingResize = false)
         val overlay = settingsOverlay ?: return
         val root = mainView ?: return
         val wasFocusable = root.isFocusable
@@ -469,15 +469,25 @@ class EditorUI(
         overlay.binding.catalog.setOnClickListener { macroView.clearCanvasAndFinish() }
     }
 
-    private fun cancelMacroRecording() {
-        pendingMacroResize = null
+    private fun cancelMacroRecording(clearPendingResize: Boolean = true): Pair<Int, Int>? {
+        val resize = pendingMacroResize
+        if (clearPendingResize) pendingMacroResize = null
         activeMacroCleanup?.invoke(false)
+        return resize
     }
 
     fun closeEditor() {
         val wasEmbedded = embeddedContainer != null
-        cancelMacroRecording()
-        if (startMode == START_EDITOR) saveKeymap()
+        val deferredResize = cancelMacroRecording()
+        if (startMode == START_EDITOR) {
+            if (deferredResize != null) {
+                val saveWidth = loadedCoordinateWidth.takeIf { it > 0 } ?: deferredResize.first
+                val saveHeight = loadedCoordinateHeight.takeIf { it > 0 } ?: deferredResize.second
+                saveKeymap(widthOverride = saveWidth, heightOverride = saveHeight)
+            } else {
+                saveKeymap()
+            }
+        }
         if (startMode != SHOW_KEYMAP_ONLY) {
             settingsOverlay!!.onDestroyView()
             unregisterOnKeyEventListener()
