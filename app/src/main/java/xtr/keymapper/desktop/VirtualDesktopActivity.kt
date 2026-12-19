@@ -28,6 +28,7 @@ import xtr.compound.DesktopWindowHostDelegate
 import xtr.compound.HostedWindowHandle
 import xtr.compound.IRemoteService
 import xtr.compound.server.RemoteServiceHelper
+import xtr.keymapper.BuildConfig
 import xtr.keymapper.R
 import xtr.keymapper.activity.MainActivity
 import xtr.keymapper.databinding.CursorBinding
@@ -61,6 +62,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
     private inner class WindowKeymapState(
         val handle: HostedWindowHandle,
         var profileName: String,
+        var profileExplicitlySelected: Boolean = false,
     ) {
         var session: VirtualDisplayInputSession? = null
         var activeEditor: EditorUI? = null
@@ -90,11 +92,15 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
 
     override fun createWindowHostDelegate(): DesktopWindowHostDelegate = object : DesktopWindowHostDelegate {
         override fun onWindowCreated(window: HostedWindowHandle) {
-            val initialProfile = resolveInitialProfileForPackage(window.packageName)
-            val state = WindowKeymapState(window, initialProfile)
+            val resolution = resolveInitialProfileForPackage(window.packageName)
+            val state = WindowKeymapState(
+                handle = window,
+                profileName = resolution.profileName,
+                profileExplicitlySelected = resolution.explicitlySelected,
+            )
             windowStates[window] = state
             installTitlebarButtons(state)
-            updateToggleButtonAppearance(state, paused = KeymapProfiles(this@VirtualDesktopActivity).getProfile(initialProfile, false).disabled)
+            updateToggleButtonAppearance(state, paused = KeymapProfiles(this@VirtualDesktopActivity).getProfile(resolution.profileName, false).disabled)
         }
 
         override fun onWindowDisplayReady(window: HostedWindowHandle, displayId: Int, width: Int, height: Int) {
@@ -270,7 +276,9 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             pendingLaunchProfile = profile
             pendingLaunchMaximized = maximized
         } else if (profile != null) {
+            pendingLaunchPackage = null
             pendingLaunchProfile = profile
+            pendingLaunchMaximized = false
         }
     }
 
@@ -300,13 +308,21 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         }
     }
 
-    private fun resolveInitialProfileForPackage(packageName: String): String {
-        val explicit = if (assigningPackage == packageName) assigningProfile else null
-        if (!explicit.isNullOrBlank()) return explicit
-        val profiles = KeymapProfiles(this)
-        return profiles.getDesignatedProfileForApp(packageName)
-            ?: profiles.getAllProfilesForApp(packageName).keys.firstOrNull()
-            ?: KeymapProfiles.DEFAULT_PROFILE_NAME
+    private fun resolveInitialProfileForPackage(packageName: String): PendingProfileResolution {
+        val resolution = resolveInitialProfile(
+            packageName = packageName,
+            ownPackageName = this.packageName,
+            buildAppId = BuildConfig.APPLICATION_ID,
+            assigningPackage = assigningPackage,
+            assigningProfile = assigningProfile,
+            pendingLaunchPackage = pendingLaunchPackage,
+            pendingLaunchProfile = pendingLaunchProfile,
+            profiles = KeymapProfiles(this),
+        )
+        if (resolution.consumedPendingProfile) {
+            pendingLaunchProfile = null
+        }
+        return resolution
     }
 
     private fun installTitlebarButtons(state: WindowKeymapState) {
@@ -549,6 +565,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             KeymapProfiles(this).setDesignatedProfileForApp(state.handle.packageName, profileName)
         }
         state.profileName = profileName
+        state.profileExplicitlySelected = true
         state.session?.reloadProfile(profileName, preservePausedState = false)
         refreshControlsHud(state)
         Toast.makeText(
@@ -563,5 +580,85 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         const val EXTRA_LAUNCH_PACKAGE = "xtr.keymapper.extra.VD_LAUNCH_PACKAGE"
         const val EXTRA_PROFILE_NAME = "xtr.keymapper.extra.VD_PROFILE_NAME"
         const val EXTRA_START_MAXIMIZED = "xtr.keymapper.extra.VD_START_MAXIMIZED"
+
+        internal data class PendingProfileResolution(
+            val profileName: String,
+            val explicitlySelected: Boolean,
+            val consumedPendingProfile: Boolean,
+        )
+
+        private fun isReservedProfileKey(name: String): Boolean =
+            name == KeymapProfiles.KEY_LAST_SELECTED_PROFILE ||
+                name.startsWith("designated_profile_")
+
+        internal fun resolveInitialProfile(
+            packageName: String,
+            ownPackageName: String,
+            buildAppId: String,
+            assigningPackage: String?,
+            assigningProfile: String?,
+            pendingLaunchPackage: String?,
+            pendingLaunchProfile: String?,
+            profiles: KeymapProfiles,
+        ): PendingProfileResolution {
+            val explicit = if (assigningPackage == packageName) {
+                assigningProfile?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            if (explicit != null) {
+                return PendingProfileResolution(
+                    profileName = explicit,
+                    explicitlySelected = true,
+                    consumedPendingProfile = false,
+                )
+            }
+
+            if (pendingLaunchPackage == null && !pendingLaunchProfile.isNullOrBlank()) {
+                val pending = pendingLaunchProfile
+                if (isReservedProfileKey(pending) || !profiles.profileExists(pending)) {
+                    val appProfile = profiles.getDesignatedProfileForApp(packageName)
+                        ?: profiles.getAllProfilesForApp(packageName).keys.firstOrNull()
+                    return PendingProfileResolution(
+                        profileName = appProfile ?: KeymapProfiles.DEFAULT_PROFILE_NAME,
+                        explicitlySelected = false,
+                        consumedPendingProfile = true,
+                    )
+                }
+                val targetPkg = profiles.getProfile(pending, false).packageName
+                if (targetPkg == packageName) {
+                    return PendingProfileResolution(
+                        profileName = pending,
+                        explicitlySelected = true,
+                        consumedPendingProfile = true,
+                    )
+                }
+                val isUnscoped = targetPkg.isBlank() ||
+                    targetPkg == ownPackageName ||
+                    targetPkg == buildAppId
+                val appProfile = profiles.getDesignatedProfileForApp(packageName)
+                    ?: profiles.getAllProfilesForApp(packageName).keys.firstOrNull()
+                if (isUnscoped && appProfile == null) {
+                    return PendingProfileResolution(
+                        profileName = pending,
+                        explicitlySelected = true,
+                        consumedPendingProfile = true,
+                    )
+                }
+                return PendingProfileResolution(
+                    profileName = appProfile ?: KeymapProfiles.DEFAULT_PROFILE_NAME,
+                    explicitlySelected = false,
+                    consumedPendingProfile = false,
+                )
+            }
+
+            val appProfile = profiles.getDesignatedProfileForApp(packageName)
+                ?: profiles.getAllProfilesForApp(packageName).keys.firstOrNull()
+            return PendingProfileResolution(
+                profileName = appProfile ?: KeymapProfiles.DEFAULT_PROFILE_NAME,
+                explicitlySelected = false,
+                consumedPendingProfile = false,
+            )
+        }
     }
 }
