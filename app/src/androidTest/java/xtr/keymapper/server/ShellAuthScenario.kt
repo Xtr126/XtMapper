@@ -79,6 +79,12 @@ open class BaseFakeRemoteService : IRemoteService.Stub() {
     override fun isNativeWaylandBackend(): Boolean = false
 
     override fun isNativeWaylandCaptureEnabled(): Boolean = false
+
+    override fun getCompoundService(): IBinder? = null
+
+    override fun stopInputServer() {
+        active.set(false)
+    }
 }
 
 /**

@@ -20,4 +20,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "XtMapper"
-include(":app", ":app:hidden-api")
+include(":app", ":app:hidden-api", ":compound-desktop", ":compound-desktop:hidden-api")

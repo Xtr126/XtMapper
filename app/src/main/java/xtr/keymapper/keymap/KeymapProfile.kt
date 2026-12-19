@@ -80,7 +80,12 @@ class KeymapProfile : Parcelable {
         dpadArray = arrayOfNulls(MAX_DPADS)
     }
 
-    fun scale(newWidth: Float, newHeight: Float) {
+    @JvmOverloads
+    fun scale(
+        newWidth: Float,
+        newHeight: Float,
+        allowSystemInsetTolerance: Boolean = true,
+    ) {
         val scaleX = if (xRes > 0) newWidth / xRes else 1f
         val scaleY = if (yRes > 0) newHeight / yRes else 1f
 
@@ -89,7 +94,7 @@ class KeymapProfile : Parcelable {
             if (Math.abs(scaleX - 1f) < 0.001f && Math.abs(scaleY - 1f) < 0.001f) {
                 return
             }
-            if (Math.abs(scaleX - 1f) < 0.01f && Math.abs(scaleY - 1f) < 0.15f) {
+            if (allowSystemInsetTolerance && Math.abs(scaleX - 1f) < 0.01f && Math.abs(scaleY - 1f) < 0.15f) {
                 xRes = newWidth.toInt()
                 yRes = newHeight.toInt()
                 return

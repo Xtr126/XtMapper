@@ -92,8 +92,12 @@ class RemoteService @JvmOverloads constructor(
         process = { device -> mouseDevice.discover(device) },
     )
     private var mWindowManager: WindowManager? = null
+    private val baseContext: Context = context
     internal var context: Context = context
     internal var startedFromShell = false
+    private val compoundServiceLock = Any()
+    @Volatile
+    private var compoundService: xtr.compound.server.RemoteService? = null
 
     private var evdevReader: EvdevReader? = null
     private var lastLoggedMouseDevice: String? = null
@@ -126,6 +130,33 @@ class RemoteService @JvmOverloads constructor(
     override fun grantOverlayPermission(): Boolean {
         enforceCaller()
         return OverlayPermission.grant()
+    }
+
+    override fun getCompoundService(): IBinder? {
+        enforceCaller()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        synchronized(compoundServiceLock) {
+            if (destroyRequested) return null
+            val existing = compoundService
+            if (existing != null) return existing
+            val created = xtr.compound.server.RemoteService(
+                baseContext,
+                BuildConfig.APPLICATION_ID,
+                false
+            )
+            compoundService = created
+            return created
+        }
+    }
+
+    private fun shutdownCompoundService() {
+        val service = synchronized(compoundServiceLock) {
+            compoundService.also { compoundService = null }
+        }
+        if (service != null) {
+            runCatching { service.shutdown() }
+                .onFailure { XtLogger.warn(TAG, "Failed to shut down Compound service", it) }
+        }
     }
 
     init {
@@ -754,6 +785,7 @@ class RemoteService @JvmOverloads constructor(
             destroyRequested = true
             mStartRequestSequence.incrementAndGet()
         }
+        shutdownCompoundService()
         if (nativeWaylandFd != null) {
             mHandler.post { terminateWaydroidDaemon(clientAlive = true) }
         } else if (usesLegacyWaylandInput) {
@@ -800,6 +832,7 @@ class RemoteService @JvmOverloads constructor(
         val callback = mInputService.get()?.callback
         try {
             OrderedCleanup.run(
+                "stop Compound desktop service" to { shutdownCompoundService() },
                 "stop Waydroid input service" to { stopServer(true, clientAlive) },
                 "close Waydroid capture" to {
                     val capture = waylandCapture
@@ -822,6 +855,14 @@ class RemoteService @JvmOverloads constructor(
     override fun stopServer() {
         enforceCaller()
         mHandler.post { stopServer(true) }
+    }
+
+    /**
+     * Stops active keymapping input cleanup without shutting down Compound or exiting the daemon.
+     */
+    override fun stopInputServer() {
+        enforceCaller()
+        mHandler.post { stopServer(exitProcess = false) }
     }
 
     /**
@@ -858,6 +899,7 @@ class RemoteService @JvmOverloads constructor(
         } else if (!startedFromShell && exitProcess) {
             XtLogger.info(TAG, "server stopped; exiting process")
             // END marker before the existing System.exit; endSession is bounded.
+            shutdownCompoundService()
             XtLogger.endSession(SessionStates.STATUS_SERVICE_STOP)
             stopInputReader()
             System.exit(0)
@@ -879,6 +921,15 @@ class RemoteService @JvmOverloads constructor(
                         "clear input service slot" to { mInputService.clear() },
                     )
                 }
+            )
+        } else if (service != null && usesLegacyWaylandInput) {
+            service.stopEvents = true
+            OrderedCleanup.run(
+                "hide legacy Wayland cursor" to { service.hideCursor() },
+                "release legacy Wayland events" to { service.releaseWaylandEvents() },
+                "stop legacy Wayland input service" to { service.stop() },
+                "stop legacy Wayland touchpad" to { service.stopTouchpad() },
+                "clear input service slot" to { mInputService.clear() },
             )
         }
         // The native Waydroid daemon exits on destroy. Ordinary stops never close admission.
@@ -959,8 +1010,8 @@ class RemoteService @JvmOverloads constructor(
     }
 
     companion object {
-        // Keep the version distinct from daemons without terminal capture notifications.
-        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_003
+        // Keep the version distinct from daemons without stopInputServer().
+        internal const val PROTOCOL_VERSION = BuildConfig.VERSION_CODE + 10_000_005
         const val TAG = "xtmapper-server"
         private const val WAYLAND_INPUT_FOCUS = WaylandCaptureNative.MAPPED or
             WaylandCaptureNative.KEYBOARD_FOCUS or WaylandCaptureNative.POINTER_FOCUS
