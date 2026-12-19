@@ -8,18 +8,25 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.ContextThemeWrapper
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import rikka.shizuku.Shizuku
 import xtr.compound.CompoundDesktopActivity
@@ -65,6 +72,8 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         var session: VirtualDisplayInputSession? = null
         var activeEditor: EditorUI? = null
         var controlsHud: EditorUI? = null
+        var onboardingBanner: View? = null
+        var noProfileButton: MaterialButton? = null
         var toggleButton: MaterialButton? = null
         var profileButton: MaterialButton? = null
         var editButton: MaterialButton? = null
@@ -97,13 +106,14 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             )
             windowStates[window] = state
             installTitlebarButtons(state)
-            updateToggleButtonAppearance(state, paused = KeymapProfiles(this@VirtualDesktopActivity).getProfile(resolution.profileName, false).disabled)
+            refreshKeymapStatusUi(state)
         }
 
         override fun onWindowDisplayReady(window: HostedWindowHandle, displayId: Int, width: Int, height: Int) {
             val state = windowStates[window] ?: return
             createOrReplaceInputSession(state, displayId, width, height)
             refreshControlsHud(state)
+            updateNoProfileBanner(state)
         }
 
         override fun onWindowResized(window: HostedWindowHandle, width: Int, height: Int) {
@@ -131,6 +141,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             val state = windowStates.remove(window) ?: return
             state.controlsHud?.closeEditor()
             state.controlsHud = null
+            removeNoProfileBanner(state)
             state.activeEditor?.closeEditor()
             state.activeEditor = null
             state.session?.stop()
@@ -323,10 +334,25 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         val container = state.handle.titlebarExtraContainer
         container.removeAllViews()
 
+        val noProfileBtn = createNoProfileStatusChip {
+            if (state.onboardingBanner == null) {
+                showNoProfileBanner(state, forceShow = true)
+            } else {
+                openProfilePickerForWindow(state)
+            }
+            state.handle.surfaceView.requestFocus()
+        }
+
         val toggleBtn = createTitlebarIconButton(
             iconRes = R.drawable.ic_baseline_touch_app_24,
             contentDescriptionRes = R.string.vd_toggle_mapping,
         ) {
+            if (computeWindowKeymapStatus(state) == WindowKeymapStatus.NO_PROFILE) {
+                Toast.makeText(this, R.string.vd_no_profile_toast, Toast.LENGTH_SHORT).show()
+                showNoProfileBanner(state, forceShow = true)
+                state.handle.surfaceView.requestFocus()
+                return@createTitlebarIconButton
+            }
             val session = state.session
             if (session != null) {
                 session.setPaused(!session.isPaused)
@@ -351,13 +377,48 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             toggleInWindowEditor(state)
         }
 
+        state.noProfileButton = noProfileBtn
         state.toggleButton = toggleBtn
         state.profileButton = profileBtn
         state.editButton = editBtn
 
+        container.addView(noProfileBtn)
         container.addView(toggleBtn)
         container.addView(profileBtn)
         container.addView(editBtn)
+    }
+
+    @SuppressLint("PrivateResource")
+    private fun createNoProfileStatusChip(onClick: () -> Unit): MaterialButton {
+        val density = resources.displayMetrics.density
+        val padH = (8 * density).roundToInt()
+        val heightPx = (22 * density).roundToInt()
+        val marginEnd = (4 * density).roundToInt()
+        return MaterialButton(themedContext, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isAllCaps = false
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            text = getString(R.string.vd_no_profile_status)
+            textSize = 11f
+            minimumWidth = 0
+            minWidth = 0
+            minimumHeight = 0
+            minHeight = 0
+            insetTop = 0
+            insetBottom = 0
+            setPadding(padH, 0, padH, 0)
+            cornerRadius = (11 * density).roundToInt()
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                heightPx,
+            ).apply {
+                this.marginEnd = marginEnd
+            }
+            setOnClickListener { onClick() }
+        }
     }
 
     @SuppressLint("PrivateResource")
@@ -387,10 +448,254 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         }
     }
 
-    private fun updateToggleButtonAppearance(state: WindowKeymapState, paused: Boolean) {
+    private fun desktopPrefs() = getSharedPreferences(PREFS_VIRTUAL_DESKTOP, MODE_PRIVATE)
+
+    private fun readDismissedNoProfilePackages(): Set<String> =
+        desktopPrefs().getStringSet(PREF_DISMISSED_NO_PROFILE_PACKAGES, null).orEmpty().toSet()
+
+    private fun persistDismissedNoProfilePackage(packageName: String) {
+        val updated = addDismissedNoProfilePackage(readDismissedNoProfilePackages(), packageName)
+        desktopPrefs().edit().putStringSet(PREF_DISMISSED_NO_PROFILE_PACKAGES, updated).apply()
+    }
+
+    private fun clearDismissedNoProfilePackage(packageName: String) {
+        val current = readDismissedNoProfilePackages()
+        if (packageName !in current) return
+        val updated = removeDismissedNoProfilePackage(current, packageName)
+        desktopPrefs().edit().putStringSet(PREF_DISMISSED_NO_PROFILE_PACKAGES, updated).apply()
+    }
+
+    private fun computeWindowKeymapStatus(
+        state: WindowKeymapState,
+        profiles: KeymapProfiles = KeymapProfiles(this),
+    ): WindowKeymapStatus {
+        val sessionPaused = state.session?.isPaused
+            ?: profiles.getProfile(state.profileName, false).disabled
+        return resolveWindowKeymapStatus(
+            packageName = state.handle.packageName,
+            currentProfileName = state.profileName,
+            sessionIsPaused = sessionPaused,
+            profiles = profiles,
+        )
+    }
+
+    private fun refreshKeymapStatusUi(
+        state: WindowKeymapState,
+        profiles: KeymapProfiles = KeymapProfiles(this),
+    ) {
+        val status = computeWindowKeymapStatus(state, profiles)
+        state.noProfileButton?.visibility =
+            if (status == WindowKeymapStatus.NO_PROFILE) View.VISIBLE else View.GONE
         val button = state.toggleButton ?: return
-        val tint = if (paused) Color.parseColor("#A2847E") else Color.parseColor("#3FB900")
+        val tint = when (status) {
+            WindowKeymapStatus.NO_PROFILE -> Color.parseColor("#9E9E9E")
+            WindowKeymapStatus.DISABLED, WindowKeymapStatus.PAUSED -> Color.parseColor("#A2847E")
+            WindowKeymapStatus.ACTIVE -> Color.parseColor("#3FB900")
+        }
         button.iconTint = ColorStateList.valueOf(tint)
+    }
+
+    private fun updateNoProfileBanner(state: WindowKeymapState, forceShow: Boolean = false) {
+        if (state.handle.isClosed) return
+        val profiles = KeymapProfiles(this)
+        val status = computeWindowKeymapStatus(state, profiles)
+        val shouldShow = if (forceShow) {
+            status == WindowKeymapStatus.NO_PROFILE
+        } else {
+            shouldShowNoProfileBanner(
+                status = status,
+                packageName = state.handle.packageName,
+                dismissedPackages = readDismissedNoProfilePackages(),
+            )
+        }
+        if (!shouldShow) {
+            removeNoProfileBanner(state)
+            return
+        }
+        showNoProfileBanner(state, forceShow = true, profiles = profiles)
+    }
+
+    @SuppressLint("PrivateResource")
+    private fun showNoProfileBanner(
+        state: WindowKeymapState,
+        forceShow: Boolean = false,
+        profiles: KeymapProfiles = KeymapProfiles(this),
+    ) {
+        if (state.handle.isClosed || state.activeEditor != null) return
+        if (!forceShow && !shouldShowNoProfileBanner(
+                status = computeWindowKeymapStatus(state, profiles),
+                packageName = state.handle.packageName,
+                dismissedPackages = readDismissedNoProfilePackages(),
+            )
+        ) {
+            return
+        }
+        removeNoProfileBanner(state)
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).roundToInt()
+
+        val cardBg = MaterialColors.getColor(
+            themedContext,
+            com.google.android.material.R.attr.colorSurfaceContainerHigh,
+            Color.parseColor("#2B2B2E"),
+        )
+        val titleColor = MaterialColors.getColor(
+            themedContext,
+            com.google.android.material.R.attr.colorOnSurface,
+            Color.WHITE,
+        )
+        val bodyColor = MaterialColors.getColor(
+            themedContext,
+            com.google.android.material.R.attr.colorOnSurfaceVariant,
+            Color.LTGRAY,
+        )
+
+        val card = MaterialCardView(themedContext).apply {
+            isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            radius = dp(12).toFloat()
+            cardElevation = dp(4).toFloat()
+            strokeWidth = 0
+            setCardBackgroundColor(cardBg)
+        }
+
+        val content = LinearLayout(themedContext).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+
+        val titleView = TextView(themedContext).apply {
+            text = getString(R.string.vd_no_profile_banner_title, state.handle.title)
+            setTextColor(titleColor)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        val messageView = TextView(themedContext).apply {
+            text = getString(R.string.vd_no_profile_banner_message)
+            setTextColor(bodyColor)
+            textSize = 12f
+        }
+
+        val actions = LinearLayout(themedContext).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+
+        val dismissBtn = MaterialButton(
+            themedContext,
+            null,
+            androidx.appcompat.R.attr.borderlessButtonStyle,
+        ).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isAllCaps = false
+            text = getString(R.string.vd_no_profile_dismiss_action)
+            textSize = 12f
+            minHeight = 0
+            minimumHeight = 0
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnClickListener {
+                persistDismissedNoProfilePackage(state.handle.packageName)
+                removeNoProfileBanner(state)
+                refreshKeymapStatusUi(state)
+                state.handle.surfaceView.requestFocus()
+            }
+        }
+        actions.addView(dismissBtn)
+
+        val hasExistingProfiles = profiles.getAllProfilesForApp(state.handle.packageName).isNotEmpty() ||
+            profiles.profileExists(KeymapProfiles.DEFAULT_PROFILE_NAME)
+        if (hasExistingProfiles) {
+            val chooseBtn = MaterialButton(
+                themedContext,
+                null,
+                androidx.appcompat.R.attr.borderlessButtonStyle,
+            ).apply {
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isAllCaps = false
+                text = getString(R.string.vd_no_profile_choose_action)
+                textSize = 12f
+                minHeight = 0
+                minimumHeight = 0
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                setOnClickListener {
+                    openProfilePickerForWindow(state)
+                }
+            }
+            actions.addView(chooseBtn)
+        }
+
+        val createBtn = MaterialButton(
+            themedContext,
+            null,
+            com.google.android.material.R.attr.materialButtonTonalStyle,
+        ).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isAllCaps = false
+            text = getString(R.string.vd_create_app_profile_action)
+            textSize = 12f
+            minHeight = 0
+            minimumHeight = 0
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = dp(4) }
+            setOnClickListener {
+                startCreateAppProfileThenEdit(state)
+            }
+        }
+        actions.addView(createBtn)
+
+        content.addView(titleView)
+        content.addView(
+            messageView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(2) },
+        )
+        content.addView(
+            actions,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4) },
+        )
+        card.addView(content)
+
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+        ).apply {
+            setMargins(dp(8), dp(8), dp(8), dp(8))
+        }
+        state.handle.overlayContainer.addView(card, lp)
+        card.bringToFront()
+        state.onboardingBanner = card
+    }
+
+    private fun removeNoProfileBanner(state: WindowKeymapState) {
+        state.onboardingBanner?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        state.onboardingBanner = null
     }
 
     private fun createOrReplaceInputSession(
@@ -417,7 +722,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
                 }
 
                 override fun onPausedChanged(paused: Boolean) {
-                    updateToggleButtonAppearance(state, paused)
+                    refreshKeymapStatusUi(state)
                 }
 
                 // The host system pointer is already visible over the virtual display.
@@ -441,13 +746,17 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             },
         )
         state.session = session
-        updateToggleButtonAppearance(state, session.isPaused)
+        refreshKeymapStatusUi(state)
     }
 
     private fun refreshControlsHud(state: WindowKeymapState) {
         state.controlsHud?.closeEditor()
         state.controlsHud = null
         if (state.handle.isClosed || state.activeEditor != null) return
+        if (computeWindowKeymapStatus(state) == WindowKeymapStatus.NO_PROFILE) {
+            state.onboardingBanner?.bringToFront()
+            return
+        }
         val config = KeymapConfig(this)
         if (!config.showControls) return
         val hud = EditorUI(
@@ -459,6 +768,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         )
         state.controlsHud = hud
         hud.showControlsInContainer(state.handle.overlayContainer, config.showControlsOpacity)
+        state.onboardingBanner?.bringToFront()
     }
 
     private fun toggleInWindowEditor(state: WindowKeymapState) {
@@ -487,27 +797,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             .setTitle(getString(R.string.vd_create_app_profile_title, state.handle.title))
             .setMessage(R.string.vd_create_app_profile_message)
             .setPositiveButton(R.string.vd_create_app_profile_action) { _, _ ->
-                if (isFinishing || isDestroyed || state.handle.isClosed) return@setPositiveButton
-                ProfileSelector.createNewProfileForApp(
-                    themedContext,
-                    state.handle.packageName,
-                    enabled = true,
-                    windowMode = DialogWindowMode.ACTIVITY,
-                ) { created ->
-                    if (isFinishing || isDestroyed || state.handle.isClosed) return@createNewProfileForApp
-                    val preservePausedState = shouldPreservePausedStateOnCreateAndEdit(
-                        currentProfileName = state.profileName,
-                        sessionIsPaused = state.session?.isPaused ?: false,
-                        profiles = KeymapProfiles(this),
-                    )
-                    switchWindowProfile(
-                        state,
-                        created,
-                        designateForApp = true,
-                        preservePausedState = preservePausedState,
-                    )
-                    openInWindowEditor(state, pausedBeforeEditorOverride = preservePausedState)
-                }
+                startCreateAppProfileThenEdit(state)
             }
             .setNegativeButton(R.string.cancel, null)
             .setOnDismissListener {
@@ -518,29 +808,89 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             .show()
     }
 
+    private fun startCreateAppProfileThenEdit(state: WindowKeymapState) {
+        if (isFinishing || isDestroyed || state.handle.isClosed) return
+        state.session?.releaseHeldInputs()
+        ProfileSelector.createNewProfileForApp(
+            themedContext,
+            state.handle.packageName,
+            enabled = true,
+            windowMode = DialogWindowMode.ACTIVITY,
+        ) { created ->
+            if (isFinishing || isDestroyed || state.handle.isClosed) return@createNewProfileForApp
+            val preservePausedState = shouldPreservePausedStateOnCreateAndEdit(
+                currentProfileName = state.profileName,
+                sessionIsPaused = state.session?.isPaused ?: false,
+                profiles = KeymapProfiles(this),
+            )
+            switchWindowProfile(
+                state,
+                created,
+                designateForApp = true,
+                preservePausedState = preservePausedState,
+            )
+            openInWindowEditor(state, pausedBeforeEditorOverride = preservePausedState)
+        }
+    }
+
     private fun openInWindowEditor(
         state: WindowKeymapState,
         pausedBeforeEditorOverride: Boolean? = null,
     ) {
+        val editingProfileName = state.profileName
+        val conflictingWindow = findConflictingEditorWindow(
+            targetProfileName = editingProfileName,
+            targetWindow = state.handle,
+            entries = windowStates.values.map {
+                EditorOwnershipEntry(it.handle, it.profileName, it.activeEditor != null)
+            },
+        )
+        if (conflictingWindow != null) {
+            Toast.makeText(
+                this,
+                getString(R.string.vd_profile_already_editing, editingProfileName),
+                Toast.LENGTH_SHORT,
+            ).show()
+            state.handle.surfaceView.requestFocus()
+            return
+        }
+
         val session = state.session
         state.pausedBeforeEditor = pausedBeforeEditorOverride ?: (session?.isPaused ?: false)
         session?.setPaused(true)
         state.controlsHud?.closeEditor()
         state.controlsHud = null
+        removeNoProfileBanner(state)
 
         val composeView = ComposeView(themedContext)
         val editor = EditorUI(
             themedContext,
             EditorCallback {
                 state.activeEditor = null
-                state.session?.reloadProfile(state.profileName, preservePausedState = false)
-                if (state.pausedBeforeEditor) {
-                    state.session?.setPaused(true)
+                val reloadTargets = selectReloadTargetsForSavedProfile(
+                    savedProfileName = editingProfileName,
+                    sourceWindow = state.handle,
+                    entries = windowStates.values.map {
+                        it.handle to it.profileName
+                    },
+                )
+                reloadTargets.forEach { target ->
+                    val targetState = windowStates[target.window] ?: return@forEach
+                    if (target.isSourceWindow) {
+                        targetState.session?.reloadProfile(targetState.profileName, preservePausedState = false)
+                        if (targetState.pausedBeforeEditor) {
+                            targetState.session?.setPaused(true)
+                        }
+                    } else {
+                        targetState.session?.reloadProfile(targetState.profileName, preservePausedState = true)
+                    }
+                    refreshKeymapStatusUi(targetState)
+                    refreshControlsHud(targetState)
+                    updateNoProfileBanner(targetState)
                 }
-                refreshControlsHud(state)
                 state.handle.surfaceView.requestFocus()
             },
-            state.profileName,
+            editingProfileName,
             EditorUI.START_EDITOR,
             composeView,
         )
@@ -591,13 +941,19 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         designateForApp: Boolean,
         preservePausedState: Boolean = false,
     ) {
+        if (state.activeEditor != null && state.profileName != profileName) {
+            state.activeEditor?.closeEditor()
+        }
         if (designateForApp) {
             KeymapProfiles(this).setDesignatedProfileForApp(state.handle.packageName, profileName)
+            clearDismissedNoProfilePackage(state.handle.packageName)
         }
         state.profileName = profileName
         state.profileExplicitlySelected = true
         state.session?.reloadProfile(profileName, preservePausedState = preservePausedState)
+        refreshKeymapStatusUi(state)
         refreshControlsHud(state)
+        updateNoProfileBanner(state)
         Toast.makeText(
             this,
             getString(R.string.vd_profile_switched, profileName),
@@ -610,6 +966,15 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         const val EXTRA_LAUNCH_PACKAGE = "xtr.keymapper.extra.VD_LAUNCH_PACKAGE"
         const val EXTRA_PROFILE_NAME = "xtr.keymapper.extra.VD_PROFILE_NAME"
         const val EXTRA_START_MAXIMIZED = "xtr.keymapper.extra.VD_START_MAXIMIZED"
+        internal const val PREFS_VIRTUAL_DESKTOP = "virtual_desktop"
+        internal const val PREF_DISMISSED_NO_PROFILE_PACKAGES = "dismissed_no_profile_packages"
+
+        internal enum class WindowKeymapStatus {
+            NO_PROFILE,
+            DISABLED,
+            PAUSED,
+            ACTIVE,
+        }
 
         internal data class PendingProfileResolution(
             val profileName: String,
@@ -719,5 +1084,66 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             }
             return !profiles.getProfile(currentProfileName, false).disabled
         }
+
+        internal data class EditorOwnershipEntry<T>(
+            val window: T,
+            val profileName: String,
+            val isEditing: Boolean,
+        )
+
+        internal data class ReloadTarget<T>(
+            val window: T,
+            val isSourceWindow: Boolean,
+        )
+
+        internal fun <T> findConflictingEditorWindow(
+            targetProfileName: String,
+            targetWindow: T,
+            entries: List<EditorOwnershipEntry<T>>,
+        ): T? = entries.firstOrNull {
+            it.isEditing && it.profileName == targetProfileName && it.window !== targetWindow
+        }?.window
+
+        internal fun resolveWindowKeymapStatus(
+            packageName: String,
+            currentProfileName: String,
+            sessionIsPaused: Boolean,
+            profiles: KeymapProfiles,
+        ): WindowKeymapStatus {
+            val hasAppProfile = profiles.getAllProfilesForApp(packageName).isNotEmpty()
+            val currentExists = !isReservedProfileKey(currentProfileName) &&
+                profiles.profileExists(currentProfileName)
+            if (!hasAppProfile && !currentExists) {
+                return WindowKeymapStatus.NO_PROFILE
+            }
+            if (currentExists && profiles.getProfile(currentProfileName, false).disabled) {
+                return WindowKeymapStatus.DISABLED
+            }
+            return if (sessionIsPaused) WindowKeymapStatus.PAUSED else WindowKeymapStatus.ACTIVE
+        }
+
+        internal fun shouldShowNoProfileBanner(
+            status: WindowKeymapStatus,
+            packageName: String,
+            dismissedPackages: Set<String>,
+        ): Boolean = status == WindowKeymapStatus.NO_PROFILE && packageName !in dismissedPackages
+
+        internal fun addDismissedNoProfilePackage(
+            existing: Set<String>?,
+            packageName: String,
+        ): Set<String> = existing.orEmpty().toMutableSet().apply { add(packageName) }.toSet()
+
+        internal fun removeDismissedNoProfilePackage(
+            existing: Set<String>?,
+            packageName: String,
+        ): Set<String> = existing.orEmpty().toMutableSet().apply { remove(packageName) }.toSet()
+
+        internal fun <T> selectReloadTargetsForSavedProfile(
+            savedProfileName: String,
+            sourceWindow: T,
+            entries: List<Pair<T, String>>,
+        ): List<ReloadTarget<T>> = entries
+            .filter { (_, profileName) -> profileName == savedProfileName }
+            .map { (window, _) -> ReloadTarget(window, isSourceWindow = window === sourceWindow) }
     }
 }
