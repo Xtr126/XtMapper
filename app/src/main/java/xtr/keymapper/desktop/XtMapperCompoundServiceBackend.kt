@@ -55,13 +55,8 @@ class XtMapperCompoundServiceBackend(
     private var statusMessage: String =
         appContext.getString(R.string.vd_status_privileged_unavailable)
     private var shizukuListenersRegistered = false
-
-    private val timeoutRunnable = Runnable {
-        if (released || state != State.CONNECTING) return@Runnable
-        val timeoutState = classifyUnavailableState()
-        val message = defaultMessageFor(timeoutState)
-        publishFailure(timeoutState, message)
-    }
+    @Volatile
+    private var activeTimeoutRunnable: Runnable? = null
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         if (released) return@OnBinderReceivedListener
@@ -224,10 +219,12 @@ class XtMapperCompoundServiceBackend(
             released = true
         }
         connectionGeneration.incrementAndGet()
+        cancelTimeout()
         mainHandler.removeCallbacksAndMessages(workToken)
         worker.shutdownNow()
         RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
         runOnMain {
+            cancelTimeout()
             mainHandler.removeCallbacksAndMessages(workToken)
             unlinkDeathRecipient()
             compoundService = null
@@ -259,10 +256,10 @@ class XtMapperCompoundServiceBackend(
     private fun startConnectLocked() {
         if (released) return
         val gen = connectionGeneration.incrementAndGet()
-        mainHandler.removeCallbacks(timeoutRunnable)
+        cancelTimeout()
         setState(State.CONNECTING, appContext.getString(R.string.vd_status_connecting))
         if (released || gen != connectionGeneration.get()) return
-        scheduleTimeout()
+        scheduleTimeout(gen)
 
         val fastPathReady = RemoteServiceHelper.hasLiveShellService() ||
             RemoteServiceHelper.isSystemApp(appContext) ||
@@ -320,7 +317,7 @@ class XtMapperCompoundServiceBackend(
                     }
                 }
             } catch (e: RejectedExecutionException) {
-                if (!released) {
+                if (!released && gen == connectionGeneration.get()) {
                     RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
                     XtLogger.error(TAG, "Failed to queue Compound binder resolution", e)
                 }
@@ -330,7 +327,7 @@ class XtMapperCompoundServiceBackend(
 
     private fun attachService(binder: IBinder, iface: IRemoteService) {
         if (released) return
-        mainHandler.removeCallbacks(timeoutRunnable)
+        cancelTimeout()
         unlinkDeathRecipient()
         val recipient = IBinder.DeathRecipient {
             if (released) return@DeathRecipient
@@ -372,7 +369,7 @@ class XtMapperCompoundServiceBackend(
 
     private fun publishFailure(nextState: State, message: String) {
         if (released) return
-        mainHandler.removeCallbacks(timeoutRunnable)
+        cancelTimeout()
         setState(nextState, message)
         if (released) return
         drainUnavailable(nextState, message)
@@ -442,9 +439,26 @@ class XtMapperCompoundServiceBackend(
         }
     }
 
-    private fun scheduleTimeout() {
-        if (released) return
-        val message = Message.obtain(mainHandler, timeoutRunnable).apply { obj = workToken }
+    private fun cancelTimeout() {
+        val pending = activeTimeoutRunnable ?: return
+        activeTimeoutRunnable = null
+        mainHandler.removeCallbacks(pending)
+    }
+
+    private fun scheduleTimeout(gen: Long) {
+        if (released || gen != connectionGeneration.get()) return
+        cancelTimeout()
+        val runnable = Runnable {
+            if (released || state != State.CONNECTING || gen != connectionGeneration.get()) return@Runnable
+            if (!connectionGeneration.compareAndSet(gen, gen + 1)) return@Runnable
+            activeTimeoutRunnable = null
+            RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
+            val timeoutState = classifyUnavailableState()
+            val message = defaultMessageFor(timeoutState)
+            publishFailure(timeoutState, message)
+        }
+        activeTimeoutRunnable = runnable
+        val message = Message.obtain(mainHandler, runnable).apply { obj = workToken }
         mainHandler.sendMessageDelayed(message, CONNECTION_TIMEOUT_MS)
     }
 
