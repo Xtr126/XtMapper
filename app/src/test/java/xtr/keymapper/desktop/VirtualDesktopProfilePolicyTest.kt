@@ -332,6 +332,48 @@ class VirtualDesktopProfilePolicyTest {
             )
         )
     }
+
+    @Test
+    fun findConflictingEditorWindowRejectsSecondWriterForSameProfile() {
+        val winA = Any()
+        val winB = Any()
+        val winC = Any()
+        val entries = listOf(
+            VirtualDesktopActivity.Companion.EditorOwnershipEntry(winA, "GameA", isEditing = true),
+            VirtualDesktopActivity.Companion.EditorOwnershipEntry(winB, "GameA", isEditing = false),
+            VirtualDesktopActivity.Companion.EditorOwnershipEntry(winC, "GameB", isEditing = false),
+        )
+
+        assertEquals(
+            winA,
+            VirtualDesktopActivity.findConflictingEditorWindow("GameA", winB, entries),
+        )
+        assertEquals(
+            null,
+            VirtualDesktopActivity.findConflictingEditorWindow("GameA", winA, entries),
+        )
+        assertEquals(
+            null,
+            VirtualDesktopActivity.findConflictingEditorWindow("GameB", winC, entries),
+        )
+    }
+
+    @Test
+    fun selectReloadTargetsForSavedProfileReloadsAllMatchingSessions() {
+        val winA = Any()
+        val winB = Any()
+        val winC = Any()
+        val targets = VirtualDesktopActivity.selectReloadTargetsForSavedProfile(
+            savedProfileName = "GameA",
+            sourceWindow = winA,
+            entries = listOf(winA to "GameA", winB to "GameA", winC to "GameB"),
+        )
+
+        assertEquals(2, targets.size)
+        assertTrue(targets.any { it.window === winA && it.isSourceWindow })
+        assertTrue(targets.any { it.window === winB && !it.isSourceWindow })
+    }
+
     @Test
     fun remoteServiceHelperModeCheckRejectsMismatchedCachedBackend() {
         assertFalse(
@@ -371,4 +413,119 @@ class VirtualDesktopProfilePolicyTest {
         )
     }
 
+    @Test
+    fun resolveWindowKeymapStatusDistinguishesNoProfileDisabledPausedAndActive() {
+        // App with no profile and no saved Default -> NO_PROFILE (even though parse(null).disabled is true).
+        val noProfileStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
+            packageName = "com.example.newgame",
+            currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+            sessionIsPaused = true,
+            profiles = createProfiles(),
+        )
+        assertEquals(VirtualDesktopActivity.Companion.WindowKeymapStatus.NO_PROFILE, noProfileStatus)
+        assertTrue(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = noProfileStatus,
+                packageName = "com.example.newgame",
+                dismissedPackages = emptySet(),
+            )
+        )
+        assertFalse(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = noProfileStatus,
+                packageName = "com.example.newgame",
+                dismissedPackages = setOf("com.example.newgame"),
+            )
+        )
+
+        // Intentionally disabled app profile -> DISABLED, no onboarding banner.
+        val disabledAppStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
+            packageName = "com.example.game",
+            currentProfileName = "game-disabled",
+            sessionIsPaused = true,
+            profiles = createProfiles(
+                mutableMapOf("game-disabled" to setOf("APPLICATION com.example.game"))
+            ),
+        )
+        assertEquals(VirtualDesktopActivity.Companion.WindowKeymapStatus.DISABLED, disabledAppStatus)
+        assertFalse(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = disabledAppStatus,
+                packageName = "com.example.game",
+                dismissedPackages = emptySet(),
+            )
+        )
+
+        // Intentionally disabled saved Default -> DISABLED, no onboarding banner.
+        val disabledDefaultStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
+            packageName = "com.example.newgame",
+            currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+            sessionIsPaused = true,
+            profiles = createProfiles(
+                mutableMapOf(KeymapProfiles.DEFAULT_PROFILE_NAME to setOf("APPLICATION "))
+            ),
+        )
+        assertEquals(VirtualDesktopActivity.Companion.WindowKeymapStatus.DISABLED, disabledDefaultStatus)
+        assertFalse(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = disabledDefaultStatus,
+                packageName = "com.example.newgame",
+                dismissedPackages = emptySet(),
+            )
+        )
+
+        // Enabled app profile -> ACTIVE when unpaused, PAUSED when manually paused; no banner either way.
+        val enabledProfiles = createProfiles(
+            mutableMapOf("game-enabled" to setOf("APPLICATION com.example.game", "ENABLED"))
+        )
+        val activeStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
+            packageName = "com.example.game",
+            currentProfileName = "game-enabled",
+            sessionIsPaused = false,
+            profiles = enabledProfiles,
+        )
+        val pausedStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
+            packageName = "com.example.game",
+            currentProfileName = "game-enabled",
+            sessionIsPaused = true,
+            profiles = enabledProfiles,
+        )
+        assertEquals(VirtualDesktopActivity.Companion.WindowKeymapStatus.ACTIVE, activeStatus)
+        assertEquals(VirtualDesktopActivity.Companion.WindowKeymapStatus.PAUSED, pausedStatus)
+        assertFalse(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = activeStatus,
+                packageName = "com.example.game",
+                dismissedPackages = emptySet(),
+            )
+        )
+        assertFalse(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = pausedStatus,
+                packageName = "com.example.game",
+                dismissedPackages = emptySet(),
+            )
+        )
+    }
+
+    @Test
+    fun dismissedNoProfilePackagesHelpersCopyWithoutMutatingInput() {
+        val original = linkedSetOf("com.example.a")
+        val added = VirtualDesktopActivity.addDismissedNoProfilePackage(original, "com.example.b")
+        assertEquals(setOf("com.example.a"), original)
+        assertEquals(setOf("com.example.a", "com.example.b"), added)
+
+        val removed = VirtualDesktopActivity.removeDismissedNoProfilePackage(added, "com.example.a")
+        assertEquals(setOf("com.example.a", "com.example.b"), added)
+        assertEquals(setOf("com.example.b"), removed)
+
+        assertEquals(
+            setOf("com.example.first"),
+            VirtualDesktopActivity.addDismissedNoProfilePackage(null, "com.example.first"),
+        )
+        assertEquals(
+            emptySet<String>(),
+            VirtualDesktopActivity.removeDismissedNoProfilePackage(null, "com.example.first"),
+        )
+    }
 }
