@@ -214,8 +214,19 @@ class XtMapperCompoundServiceBackend(
     }
 
     fun release() {
+        val terminalState: State
+        val terminalMessage: String
         synchronized(pendingCallbacksLock) {
             if (released) return
+            val shouldFallbackUnavailable = state == State.CONNECTED || state == State.CONNECTING
+            terminalState = if (shouldFallbackUnavailable) State.SHIZUKU_UNAVAILABLE else state
+            terminalMessage = if (shouldFallbackUnavailable) {
+                defaultMessageFor(terminalState)
+            } else {
+                statusMessage
+            }
+            state = terminalState
+            statusMessage = terminalMessage
             released = true
         }
         connectionGeneration.incrementAndGet()
@@ -235,7 +246,7 @@ class XtMapperCompoundServiceBackend(
                 shizukuListenersRegistered = false
             }
             stateListeners.clear()
-            drainUnavailable(state, statusMessage)
+            drainUnavailable(terminalState, terminalMessage)
         }
     }
 
@@ -376,9 +387,11 @@ class XtMapperCompoundServiceBackend(
     }
 
     private fun setState(nextState: State, message: String) {
-        if (released) return
-        state = nextState
-        statusMessage = message
+        synchronized(pendingCallbacksLock) {
+            if (released) return
+            state = nextState
+            statusMessage = message
+        }
         for (listener in stateListeners.toList()) {
             if (released) return
             listener.onStateChanged(nextState)
