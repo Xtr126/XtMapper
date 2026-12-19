@@ -989,6 +989,14 @@ class RemoteService @JvmOverloads constructor(
                     )
                 }
             )
+        } else if (service != null && usesLegacyWaylandInput) {
+            service.stopEvents = true
+            OrderedCleanup.run(
+                "hide legacy Wayland cursor" to { service.hideCursor() },
+                "stop legacy Wayland input service" to { service.stop() },
+                "stop legacy Wayland touchpad" to { service.stopTouchpad() },
+                "clear input service slot" to { mInputService.clear() },
+            )
         }
         // The native Waydroid daemon exits on destroy. Ordinary stops never close admission.
         // Legacy shell daemons can reopen admission after their non-exit cleanup.
