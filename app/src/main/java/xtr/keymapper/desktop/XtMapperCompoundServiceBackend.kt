@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Message
 import androidx.annotation.RequiresApi
 import com.topjohnwu.superuser.Shell
 import rikka.shizuku.Shizuku
@@ -18,6 +19,8 @@ import xtr.keymapper.R
 import xtr.keymapper.log.XtLogger
 import xtr.keymapper.server.RemoteServiceHelper
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Bridges Compound-desktop's privileged service lookup to XtMapper's single privileged daemon
@@ -36,25 +39,34 @@ class XtMapperCompoundServiceBackend(
 
     private val stateListeners = LinkedHashSet<StateListener>()
     private val pendingCallbacks = ArrayList<RemoteServiceConnectionCallback>()
+    private val pendingCallbacksLock = Any()
+    private val workToken = Any()
+    private val desktopClientToken = Any()
 
-    private var connectionGeneration: Long = 0L
+    private val connectionGeneration = AtomicLong(0L)
+    @Volatile
+    private var released: Boolean = false
     private var compoundService: IRemoteService? = null
     private var compoundBinder: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
+    @Volatile
     private var state: State = State.SHIZUKU_UNAVAILABLE
+    @Volatile
     private var statusMessage: String =
         appContext.getString(R.string.vd_status_privileged_unavailable)
     private var shizukuListenersRegistered = false
 
     private val timeoutRunnable = Runnable {
-        if (state != State.CONNECTING) return@Runnable
+        if (released || state != State.CONNECTING) return@Runnable
         val timeoutState = classifyUnavailableState()
         val message = defaultMessageFor(timeoutState)
         publishFailure(timeoutState, message)
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        mainHandler.post {
+        if (released) return@OnBinderReceivedListener
+        postWork {
+            if (released) return@postWork
             if (compoundService?.asBinder()?.isBinderAlive != true) {
                 connectIfNeeded()
             }
@@ -62,7 +74,9 @@ class XtMapperCompoundServiceBackend(
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        mainHandler.post {
+        if (released) return@OnBinderDeadListener
+        postWork {
+            if (released) return@postWork
             if (compoundService?.asBinder()?.isBinderAlive != true &&
                 Shell.isAppGrantedRoot() != true &&
                 !RemoteServiceHelper.hasLiveShellService()
@@ -75,8 +89,9 @@ class XtMapperCompoundServiceBackend(
 
     private val permissionResultListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            if (requestCode != SHIZUKU_REQUEST_CODE) return@OnRequestPermissionResultListener
-            mainHandler.post {
+            if (released || requestCode != SHIZUKU_REQUEST_CODE) return@OnRequestPermissionResultListener
+            postWork {
+                if (released) return@postWork
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     retry(appContext)
                 } else {
@@ -89,14 +104,18 @@ class XtMapperCompoundServiceBackend(
         }
 
     override fun initialize(context: Context) {
-        runOnMain {
+        if (released) return
+        runWorkOnMain {
+            if (released) return@runWorkOnMain
             registerShizukuListeners()
             connectIfNeeded()
         }
     }
 
     override fun retry(context: Context) {
-        runOnMain {
+        if (released) return
+        runWorkOnMain {
+            if (released) return@runWorkOnMain
             registerShizukuListeners()
             unlinkDeathRecipient()
             compoundService = null
@@ -105,7 +124,9 @@ class XtMapperCompoundServiceBackend(
     }
 
     override fun requestPermission() {
-        runOnMain {
+        if (released) return
+        runWorkOnMain {
+            if (released) return@runWorkOnMain
             val shizukuAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
             if (shizukuAlive) {
                 val granted = runCatching {
@@ -113,7 +134,7 @@ class XtMapperCompoundServiceBackend(
                 }.getOrDefault(false)
                 if (granted) {
                     retry(appContext)
-                    return@runOnMain
+                    return@runWorkOnMain
                 }
                 val deniedOnce = runCatching {
                     Shizuku.shouldShowRequestPermissionRationale()
@@ -123,7 +144,7 @@ class XtMapperCompoundServiceBackend(
                         State.PERMISSION_DENIED,
                         appContext.getString(R.string.vd_status_shizuku_permission_denied),
                     )
-                    return@runOnMain
+                    return@runWorkOnMain
                 }
                 val requested = runCatching {
                     Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
@@ -142,13 +163,35 @@ class XtMapperCompoundServiceBackend(
     }
 
     override fun getInstance(context: Context, callback: RemoteServiceConnectionCallback) {
+        val unavailableSnapshot = synchronized(pendingCallbacksLock) {
+            if (released) {
+                state to statusMessage
+            } else {
+                pendingCallbacks.add(callback)
+                null
+            }
+        }
+        if (unavailableSnapshot != null) {
+            runOnMain {
+                callback.onServiceUnavailable(unavailableSnapshot.first, unavailableSnapshot.second)
+            }
+            return
+        }
         runOnMain {
-            val current = compoundService
-            if (current != null && current.asBinder().isBinderAlive) {
-                callback.onServiceConnected(current)
+            if (released) {
+                drainUnavailable(state, statusMessage)
                 return@runOnMain
             }
-            pendingCallbacks.add(callback)
+            val current = compoundService
+            if (current != null && current.asBinder().isBinderAlive) {
+                val removed = synchronized(pendingCallbacksLock) {
+                    pendingCallbacks.remove(callback)
+                }
+                if (removed) {
+                    callback.onServiceConnected(current)
+                }
+                return@runOnMain
+            }
             if (state != State.CONNECTING) {
                 connectIfNeeded()
             }
@@ -160,8 +203,9 @@ class XtMapperCompoundServiceBackend(
     override fun getStatusMessage(): String = statusMessage
 
     override fun addStateListener(listener: StateListener?) {
-        if (listener == null) return
-        runOnMain {
+        if (listener == null || released) return
+        runWorkOnMain {
+            if (released) return@runWorkOnMain
             stateListeners.add(listener)
             listener.onStateChanged(state)
         }
@@ -175,9 +219,16 @@ class XtMapperCompoundServiceBackend(
     }
 
     fun release() {
+        synchronized(pendingCallbacksLock) {
+            if (released) return
+            released = true
+        }
+        connectionGeneration.incrementAndGet()
+        mainHandler.removeCallbacksAndMessages(workToken)
+        worker.shutdownNow()
+        RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
         runOnMain {
-            mainHandler.removeCallbacks(timeoutRunnable)
-            connectionGeneration++
+            mainHandler.removeCallbacksAndMessages(workToken)
             unlinkDeathRecipient()
             compoundService = null
             if (shizukuListenersRegistered) {
@@ -192,9 +243,11 @@ class XtMapperCompoundServiceBackend(
     }
 
     private fun connectIfNeeded() {
+        if (released) return
         val current = compoundService
         if (current != null && current.asBinder().isBinderAlive) {
             setState(State.CONNECTED, appContext.getString(R.string.vd_status_connected))
+            if (released) return
             drainConnected(current)
             return
         }
@@ -204,10 +257,12 @@ class XtMapperCompoundServiceBackend(
     }
 
     private fun startConnectLocked() {
-        val gen = ++connectionGeneration
+        if (released) return
+        val gen = connectionGeneration.incrementAndGet()
         mainHandler.removeCallbacks(timeoutRunnable)
         setState(State.CONNECTING, appContext.getString(R.string.vd_status_connecting))
-        mainHandler.postDelayed(timeoutRunnable, CONNECTION_TIMEOUT_MS)
+        if (released || gen != connectionGeneration.get()) return
+        scheduleTimeout()
 
         val fastPathReady = RemoteServiceHelper.hasLiveShellService() ||
             RemoteServiceHelper.isSystemApp(appContext) ||
@@ -217,57 +272,73 @@ class XtMapperCompoundServiceBackend(
         } else {
             // Probe root availability before selecting root vs Shizuku fallback.
             Shell.getShell {
-                if (gen != connectionGeneration) return@getShell
+                if (released || gen != connectionGeneration.get()) return@getShell
                 resolveServiceOnWorker(gen)
             }
         }
     }
 
     private fun resolveServiceOnWorker(gen: Long) {
-        RemoteServiceHelper.getInstanceForVirtualDesktop(appContext) { xtRemote ->
-            if (gen != connectionGeneration) return@getInstanceForVirtualDesktop
+        if (released || gen != connectionGeneration.get()) return
+        RemoteServiceHelper.getInstanceForVirtualDesktop(appContext, desktopClientToken) { xtRemote ->
+            if (released || gen != connectionGeneration.get()) return@getInstanceForVirtualDesktop
             if (xtRemote == null) {
-                mainHandler.post {
-                    if (gen != connectionGeneration) return@post
+                postWork {
+                    if (released || gen != connectionGeneration.get()) return@postWork
                     val nextState = classifyUnavailableState()
                     publishFailure(nextState, defaultMessageFor(nextState))
                 }
                 return@getInstanceForVirtualDesktop
             }
-            worker.execute {
-                val resolved = runCatching {
-                    val binder = xtRemote.compoundService ?: return@runCatching null
-                    if (!binder.isBinderAlive) return@runCatching null
-                    binder to IRemoteService.Stub.asInterface(binder)
-                }.onFailure {
-                    XtLogger.error(TAG, "Failed to obtain Compound binder from XtMapper service", it)
-                }.getOrNull()
+            try {
+                worker.execute {
+                    if (released || gen != connectionGeneration.get()) return@execute
+                    val resolved = runCatching {
+                        val binder = xtRemote.compoundService ?: return@runCatching null
+                        if (!binder.isBinderAlive) return@runCatching null
+                        binder to IRemoteService.Stub.asInterface(binder)
+                    }.onFailure {
+                        if (!released && gen == connectionGeneration.get()) {
+                            XtLogger.error(TAG, "Failed to obtain Compound binder from XtMapper service", it)
+                        }
+                    }.getOrNull()
 
-                mainHandler.post {
-                    if (gen != connectionGeneration) return@post
-                    if (resolved == null || resolved.second == null) {
-                        val nextState = classifyUnavailableState()
-                        publishFailure(
-                            if (nextState == State.SHIZUKU_UNAVAILABLE) State.ERROR else nextState,
-                            appContext.getString(R.string.vd_status_connection_error),
-                        )
-                        return@post
+                    if (released || gen != connectionGeneration.get()) return@execute
+                    postWork {
+                        if (released || gen != connectionGeneration.get()) return@postWork
+                        if (resolved == null || resolved.second == null) {
+                            RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
+                            val nextState = classifyUnavailableState()
+                            publishFailure(
+                                if (nextState == State.SHIZUKU_UNAVAILABLE) State.ERROR else nextState,
+                                appContext.getString(R.string.vd_status_connection_error),
+                            )
+                            return@postWork
+                        }
+                        val (binder, iface) = resolved
+                        attachService(binder, iface)
                     }
-                    val (binder, iface) = resolved
-                    attachService(binder, iface)
+                }
+            } catch (e: RejectedExecutionException) {
+                if (!released) {
+                    RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
+                    XtLogger.error(TAG, "Failed to queue Compound binder resolution", e)
                 }
             }
         }
     }
 
     private fun attachService(binder: IBinder, iface: IRemoteService) {
+        if (released) return
         mainHandler.removeCallbacks(timeoutRunnable)
         unlinkDeathRecipient()
         val recipient = IBinder.DeathRecipient {
-            mainHandler.post {
-                if (compoundBinder !== binder) return@post
+            if (released) return@DeathRecipient
+            postWork {
+                if (released || compoundBinder !== binder) return@postWork
                 unlinkDeathRecipient()
                 compoundService = null
+                RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
                 val nextState = classifyUnavailableState()
                 publishFailure(nextState, defaultMessageFor(nextState))
             }
@@ -277,6 +348,7 @@ class XtMapperCompoundServiceBackend(
             true
         }.getOrDefault(false)
         if (!linked || !binder.isBinderAlive) {
+            RemoteServiceHelper.releaseVirtualDesktopClient(desktopClientToken)
             publishFailure(State.ERROR, appContext.getString(R.string.vd_status_connection_error))
             return
         }
@@ -284,6 +356,7 @@ class XtMapperCompoundServiceBackend(
         deathRecipient = recipient
         compoundService = iface
         setState(State.CONNECTED, appContext.getString(R.string.vd_status_connected))
+        if (released) return
         drainConnected(iface)
     }
 
@@ -298,28 +371,42 @@ class XtMapperCompoundServiceBackend(
     }
 
     private fun publishFailure(nextState: State, message: String) {
+        if (released) return
         mainHandler.removeCallbacks(timeoutRunnable)
         setState(nextState, message)
+        if (released) return
         drainUnavailable(nextState, message)
     }
 
     private fun setState(nextState: State, message: String) {
+        if (released) return
         state = nextState
         statusMessage = message
-        stateListeners.toList().forEach { it.onStateChanged(nextState) }
+        for (listener in stateListeners.toList()) {
+            if (released) return
+            listener.onStateChanged(nextState)
+        }
     }
 
     private fun drainConnected(service: IRemoteService) {
-        if (pendingCallbacks.isEmpty()) return
-        val callbacks = ArrayList(pendingCallbacks)
-        pendingCallbacks.clear()
-        callbacks.forEach { it.onServiceConnected(service) }
+        val callbacks = synchronized(pendingCallbacksLock) {
+            if (pendingCallbacks.isEmpty()) return
+            ArrayList(pendingCallbacks).also { pendingCallbacks.clear() }
+        }
+        callbacks.forEach {
+            if (released) {
+                it.onServiceUnavailable(state, statusMessage)
+            } else {
+                it.onServiceConnected(service)
+            }
+        }
     }
 
     private fun drainUnavailable(nextState: State, message: String) {
-        if (pendingCallbacks.isEmpty()) return
-        val callbacks = ArrayList(pendingCallbacks)
-        pendingCallbacks.clear()
+        val callbacks = synchronized(pendingCallbacksLock) {
+            if (pendingCallbacks.isEmpty()) return
+            ArrayList(pendingCallbacks).also { pendingCallbacks.clear() }
+        }
         callbacks.forEach { it.onServiceUnavailable(nextState, message) }
     }
 
@@ -346,12 +433,33 @@ class XtMapperCompoundServiceBackend(
     }
 
     private fun registerShizukuListeners() {
-        if (shizukuListenersRegistered) return
+        if (released || shizukuListenersRegistered) return
         shizukuListenersRegistered = true
         runCatching {
             Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
             Shizuku.addBinderDeadListener(binderDeadListener)
             Shizuku.addRequestPermissionResultListener(permissionResultListener)
+        }
+    }
+
+    private fun scheduleTimeout() {
+        if (released) return
+        val message = Message.obtain(mainHandler, timeoutRunnable).apply { obj = workToken }
+        mainHandler.sendMessageDelayed(message, CONNECTION_TIMEOUT_MS)
+    }
+
+    private fun postWork(block: () -> Unit) {
+        if (released) return
+        val message = Message.obtain(mainHandler, block).apply { obj = workToken }
+        mainHandler.sendMessage(message)
+    }
+
+    private fun runWorkOnMain(block: () -> Unit) {
+        if (released) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            postWork(block)
         }
     }
 
