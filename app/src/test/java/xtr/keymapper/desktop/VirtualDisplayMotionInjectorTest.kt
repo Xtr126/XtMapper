@@ -249,4 +249,112 @@ class VirtualDisplayMotionInjectorTest {
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), actions)
         assertTrue(injector.noPointersDown())
     }
+
+    @Test
+    fun moveAndUpDropUnknownPointersWithoutAllocating() {
+        val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { recorded += it },
+            uptimeClock = { 100L },
+        )
+
+        // With no active pointers, MOVE, UP, and non-mouse click release are dropped.
+        injector.injectTouch(MotionEvent.ACTION_MOVE, 99, 0.0f, 10f, 20f)
+        injector.injectTouch(MotionEvent.ACTION_UP, 99, 0.0f, 10f, 20f)
+        injector.injectMouseClick(99L, 10f, 20f, pressed = false, actionButton = MotionEvent.BUTTON_PRIMARY)
+        assertTrue(recorded.isEmpty())
+        assertTrue(injector.noPointersDown())
+
+        // Unknown pointer events while another pointer is active are also dropped.
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 10, 1.0f, 50f, 60f)
+        injector.injectTouch(MotionEvent.ACTION_MOVE, 99, 0.0f, 10f, 20f)
+        injector.injectTouch(MotionEvent.ACTION_UP, 99, 0.0f, 10f, 20f)
+        injector.injectMouseClick(99L, 10f, 20f, pressed = false, actionButton = MotionEvent.BUTTON_PRIMARY)
+        assertEquals(1, recorded.size)
+        assertEquals(MotionEvent.ACTION_DOWN, recorded[0].action)
+        assertEquals(listOf(0), recorded[0].pointers.map { it.id })
+
+        // Active pointer lifts normally; subsequent stale MOVE/UP are dropped.
+        injector.injectTouch(MotionEvent.ACTION_UP, 10, 0.0f, 50f, 60f)
+        injector.injectTouch(MotionEvent.ACTION_MOVE, 10, 0.0f, 55f, 65f)
+        injector.injectTouch(MotionEvent.ACTION_UP, 10, 0.0f, 55f, 65f)
+        assertEquals(2, recorded.size)
+        assertEquals(MotionEvent.ACTION_UP, recorded[1].action)
+        assertTrue(injector.noPointersDown())
+    }
+
+    @Test
+    fun hoverMoveDoesNotAllocateOrDisturbPointerState() {
+        val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { recorded += it },
+            uptimeClock = { 50L },
+        )
+
+        injector.injectTouch(MotionEvent.ACTION_HOVER_MOVE, 50, 1.0f, 12f, 34f)
+        assertEquals(1, recorded.size)
+        assertEquals(MotionEvent.ACTION_HOVER_MOVE, recorded[0].action)
+        assertEquals(InputDevice.SOURCE_TOUCHSCREEN, recorded[0].source)
+        assertEquals(12f, recorded[0].pointers.single().x, 0.0001f)
+        assertEquals(34f, recorded[0].pointers.single().y, 0.0001f)
+        assertTrue(injector.noPointersDown())
+
+        // cancelTouches must be a no-op because hover did not allocate a tracked pointer.
+        injector.cancelTouches()
+        assertEquals(1, recorded.size)
+
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 10, 1.0f, 50f, 60f)
+        assertEquals(2, recorded.size)
+        assertEquals(MotionEvent.ACTION_DOWN, recorded[1].action)
+        assertEquals(listOf(0), recorded[1].pointers.map { it.id })
+    }
+
+    @Test
+    fun cancelMouseAndReleaseTouchPointersLeaveOtherFingersActive() {
+        val recorded = mutableListOf<VirtualDisplayMotionInjector.MotionEventSpec>()
+        var time = 300L
+        val injector = VirtualDisplayMotionInjector(
+            dispatcher = { recorded += it },
+            uptimeClock = { time },
+        )
+        val mousePid = MouseEventHandler.pointerId.toLong()
+
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 10, 1.0f, 10f, 20f)
+        time = 310L
+        injector.injectTouch(MotionEvent.ACTION_DOWN, 20, 1.0f, 300f, 400f)
+        time = 320L
+        injector.injectMouseClick(mousePid, 500f, 600f, pressed = true, actionButton = MotionEvent.BUTTON_SECONDARY)
+
+        time = 330L
+        injector.cancelMouse()
+        assertEquals(5, recorded.size)
+        assertEquals(MotionEvent.ACTION_CANCEL, recorded[4].action)
+        assertEquals(InputDevice.SOURCE_MOUSE, recorded[4].source)
+        assertFalse(injector.noPointersDown())
+
+        // Release only pointer 20 (ignoring unknown 999); pointer 10 stays active.
+        time = 340L
+        injector.releaseTouchPointers(listOf(20, 999))
+        assertEquals(6, recorded.size)
+        val releaseSpec = recorded[5]
+        assertEquals(
+            MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            releaseSpec.action,
+        )
+        assertEquals(listOf(0, 1), releaseSpec.pointers.map { it.id })
+        assertEquals(300f, releaseSpec.pointers[1].x, 0.0001f)
+        assertEquals(400f, releaseSpec.pointers[1].y, 0.0001f)
+        assertEquals(0f, releaseSpec.pointers[1].pressure, 0.0001f)
+        assertFalse(injector.noPointersDown())
+
+        // Pointer 10 can still move and lift cleanly.
+        time = 350L
+        injector.injectTouch(MotionEvent.ACTION_MOVE, 10, 0.0f, 15f, 25f)
+        assertEquals(MotionEvent.ACTION_MOVE, recorded[6].action)
+        assertEquals(listOf(0), recorded[6].pointers.map { it.id })
+        time = 360L
+        injector.injectTouch(MotionEvent.ACTION_UP, 10, 0.0f, 15f, 25f)
+        assertEquals(MotionEvent.ACTION_UP, recorded[7].action)
+        assertTrue(injector.noPointersDown())
+    }
 }

@@ -115,6 +115,43 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         }
     }
 
+    fun cancelMouse() {
+        synchronized(lock) {
+            if (mouseButtonState == 0) return
+            val now = uptimeClock()
+            val mouseSnapshot = listOf(PointerSpec(0, MotionEvent.TOOL_TYPE_MOUSE, mouseX, mouseY, 1.0f))
+            mouseButtonState = 0
+            dispatcher.dispatch(
+                MotionEventSpec(
+                    downTime = mouseDownTime,
+                    eventTime = now,
+                    action = MotionEvent.ACTION_CANCEL,
+                    pointers = mouseSnapshot,
+                    buttonState = 0,
+                    source = InputDevice.SOURCE_MOUSE,
+                )
+            )
+        }
+    }
+
+    fun releaseTouchPointers(pointerIds: Collection<Int>) {
+        if (pointerIds.isEmpty()) return
+        synchronized(lock) {
+            for (pointerId in pointerIds) {
+                val tracked = trackedPointers.firstOrNull { it.id == pointerId.toLong() && !it.isUp }
+                    ?: continue
+                val spec = buildTouchSpecLocked(
+                    MotionEvent.ACTION_UP,
+                    tracked.id,
+                    0f,
+                    tracked.x,
+                    tracked.y,
+                ) ?: continue
+                dispatcher.dispatch(spec)
+            }
+        }
+    }
+
     fun injectTouch(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float) {
         synchronized(lock) {
             val spec = buildTouchSpecLocked(actionIn, pointerId.toLong(), pressure, x, y) ?: return
@@ -256,10 +293,28 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
     ): MotionEventSpec? {
         var action = actionIn
         val now = uptimeClock()
-        val pointerIndex = pointersState.getPointerIndex(pointerId)
-        if (pointerIndex == -1) {
-            XtLogger.error(TAG, "Too many pointers for virtual-display touch event")
-            return null
+        if (action == MotionEvent.ACTION_HOVER_MOVE) {
+            return MotionEventSpec(
+                downTime = lastTouchDown,
+                eventTime = now,
+                action = MotionEvent.ACTION_HOVER_MOVE,
+                pointers = listOf(PointerSpec(0, MotionEvent.TOOL_TYPE_FINGER, x, y, pressure)),
+                buttonState = 0,
+                source = InputDevice.SOURCE_TOUCHSCREEN,
+            )
+        }
+
+        val pointerIndex = if (action == MotionEvent.ACTION_DOWN) {
+            pointersState.getPointerIndex(pointerId).also { index ->
+                if (index == -1) {
+                    XtLogger.error(TAG, "Too many pointers for virtual-display touch event")
+                    return null
+                }
+            }
+        } else {
+            trackedPointers.indexOfFirst { it.id == pointerId }.also { index ->
+                if (index == -1) return null
+            }
         }
         val scrcpyPointer = pointersState[pointerIndex]
         scrcpyPointer.point = Point(x, y)
@@ -271,7 +326,7 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         tracked.y = y
         tracked.pressure = pressure
 
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_HOVER_MOVE) {
+        if (action == MotionEvent.ACTION_UP) {
             scrcpyPointer.isUp = true
             tracked.isUp = true
         } else if (action == MotionEvent.ACTION_DOWN) {
