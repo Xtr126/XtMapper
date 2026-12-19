@@ -30,6 +30,7 @@ import xtr.keymapper.server.TouchJitter
 import xtr.keymapper.server.event.KeyEventHandler
 import xtr.keymapper.server.event.MouseEventHandler
 import xtr.keymapper.server.pid.PointerId
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.math.abs
@@ -171,6 +172,7 @@ class VirtualDisplayInputSession(
 
     private val heldMappedKeys = LinkedHashSet<String>()
     private val heldShortcutKeys = LinkedHashSet<String>()
+    private val activeMouseAimPointerIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     private var trackedMouseButtons = 0
     private var suppressedMouseButtons = 0
     private var pointerCaptureRequested = false
@@ -255,6 +257,13 @@ class VirtualDisplayInputSession(
 
     override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
         if (if (action == InputService.UP) !canInjectRelease() else stopped) return
+        if (pointerId in MOUSE_OWNED_POINTER_IDS) {
+            if (action == InputService.UP) {
+                activeMouseAimPointerIds.remove(pointerId)
+            } else if (mouseEventHandler.mouseAimActive) {
+                activeMouseAimPointerIds.add(pointerId)
+            }
+        }
         val target = touchJitter.wrapCoordinates(x, y, action, pointerId)
         when (action) {
             InputService.UP -> injector.injectTouch(MotionEvent.ACTION_UP, pointerId, 0.0f, target.x, target.y)
@@ -588,8 +597,12 @@ class VirtualDisplayInputSession(
         suppressedMouseButtons = suppressedMouseButtons or trackedMouseButtons
         trackedMouseButtons = 0
         mouseEventHandler.cancelWaylandActions()
+        val mousePointersToRelease = activeMouseAimPointerIds.toList()
+        activeMouseAimPointerIds.clear()
         injector.cancelMouse()
-        injector.releaseTouchPointers(MOUSE_OWNED_POINTER_IDS)
+        if (mousePointersToRelease.isNotEmpty()) {
+            injector.releaseTouchPointers(mousePointersToRelease)
+        }
         callbacks.onSetCursorVisible(shouldShowVirtualCursor())
     }
 
@@ -604,6 +617,7 @@ class VirtualDisplayInputSession(
         syncMouseButtons(0)
         keyEventHandler.cancelPendingActions()
         mouseEventHandler.cancelWaylandActions()
+        activeMouseAimPointerIds.clear()
         injector.cancelScroll()
         injector.cancelTouches()
         callbacks.onSetCursorVisible(shouldShowVirtualCursor())
@@ -651,7 +665,7 @@ class VirtualDisplayInputSession(
         private const val TAG = "xtmapper-vd-session"
         private const val POINTER_CAPTURE_TIMEOUT_MS = 350L
 
-        private val MOUSE_OWNED_POINTER_IDS = listOf(
+        private val MOUSE_OWNED_POINTER_IDS = setOf(
             PointerId.pid1.id,
             PointerId.pid2.id,
             PointerId.pid3.id,

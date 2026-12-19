@@ -17,6 +17,7 @@ import xtr.keymapper.macro.Macro
 import xtr.keymapper.server.IInputInterface
 import xtr.keymapper.server.InputService
 import xtr.keymapper.server.pid.PidProvider
+import xtr.keymapper.server.pid.PointerId
 import xtr.keymapper.server.pid.PointerId.dpadpid1
 import xtr.keymapper.shiftkey.ShiftKeyHandler
 import xtr.keymapper.swipekey.SwipeKeyHandler
@@ -130,7 +131,7 @@ class KeyEventHandler(
         val keyList = mInput.keymapProfile.keys
         keyList.withIndex().forEach { (i, key) ->
             if (event.code == key.code)
-                mInput.injectEvent(key.x + key.offset, key.y + key.offset, event.action, i)
+                mInput.injectEvent(key.x + key.offset, key.y + key.offset, event.action, directKeyPointerId(i))
         }
 
         swipeKeyHandlers?.forEach { swipeKeyHandler ->
@@ -160,6 +161,9 @@ class KeyEventHandler(
                 }
             }
     }
+
+    private fun directKeyPointerId(index: Int): Int =
+        if (index < PointerId.pid1.id) index else DIRECT_KEY_OVERFLOW_PID_BASE + (index - PointerId.pid1.id)
 
     private fun allocateMacroPidLocked(): Int {
         var candidate = nextMacroPid
@@ -300,8 +304,9 @@ class KeyEventHandler(
     }
 
     companion object {
-        // Keep cancellable macro pointer IDs disjoint from direct keys (0..35+),
+        // Keep cancellable macro pointer IDs disjoint from direct keys (0..35, 2M+),
         // mouse pointers (36..38), dpad pointers (39..41), and PidProvider (0+).
         internal const val MACRO_POINTER_ID_BASE = 1_000_000
+        internal const val DIRECT_KEY_OVERFLOW_PID_BASE = 2_000_000
     }
 }
