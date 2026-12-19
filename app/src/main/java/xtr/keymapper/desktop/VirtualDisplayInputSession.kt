@@ -415,6 +415,7 @@ class VirtualDisplayInputSession(
                 }
                 return true
             }
+            MotionEvent.ACTION_HOVER_EXIT -> return true
             MotionEvent.ACTION_SCROLL -> {
                 if (!mouseEventHandler.mouseAimActive) {
                     mouseEventHandler.absolutePosition(x, y)
