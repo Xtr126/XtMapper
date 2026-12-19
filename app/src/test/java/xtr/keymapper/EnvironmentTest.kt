@@ -38,10 +38,11 @@ class EnvironmentTest {
     }
 
     @Test
-    fun `waydroid defaults to capture and preserves explicit root selection`() {
+    fun `waydroid defaults to capture and preserves explicit root or shizuku selection`() {
         assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(-1, false, true))
         assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(-1, true, true))
-        assertEquals(KeymapConfig.MODE_WAYDROID, KeymapConfig.resolveInputMode(KeymapConfig.MODE_SHIZUKU, true, true))
+        assertEquals(KeymapConfig.MODE_SHIZUKU, KeymapConfig.resolveInputMode(KeymapConfig.MODE_SHIZUKU, false, true))
+        assertEquals(KeymapConfig.MODE_SHIZUKU, KeymapConfig.resolveInputMode(KeymapConfig.MODE_SHIZUKU, true, true))
         assertEquals(KeymapConfig.MODE_ROOT, KeymapConfig.resolveInputMode(KeymapConfig.MODE_ROOT, false, true))
     }
 }

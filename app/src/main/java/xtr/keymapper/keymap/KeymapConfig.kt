@@ -318,9 +318,9 @@ class KeymapConfig : Parcelable {
         const val MODE_WAYDROID = 2
 
         internal fun resolveInputMode(storedMode: Int, legacyShizuku: Boolean, isWaydroid: Boolean): Int = when {
-            storedMode == MODE_ROOT || storedMode == MODE_WAYDROID -> storedMode
+            storedMode == MODE_ROOT || storedMode == MODE_SHIZUKU || storedMode == MODE_WAYDROID -> storedMode
             isWaydroid -> MODE_WAYDROID
-            storedMode == MODE_SHIZUKU || legacyShizuku -> MODE_SHIZUKU
+            legacyShizuku -> MODE_SHIZUKU
             else -> MODE_ROOT
         }
 

@@ -602,11 +602,7 @@ class MainActivity : AppCompatActivity() {
 
     fun chooseInputModeFromCompose(onChanged: () -> Unit) {
         val config = KeymapConfig(this)
-        val modes = if (Environment.isWaydroid) {
-            intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_WAYDROID)
-        } else {
-            intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_SHIZUKU, KeymapConfig.MODE_WAYDROID)
-        }
+        val modes = intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_SHIZUKU, KeymapConfig.MODE_WAYDROID)
         val labels = modes.map { mode ->
             getString(if (mode == KeymapConfig.MODE_WAYDROID && Environment.isWaydroid) {
                 R.string.input_mode_waydroid_detected
