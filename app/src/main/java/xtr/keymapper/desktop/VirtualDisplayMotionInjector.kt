@@ -59,96 +59,67 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
     private val trackedPointers = ArrayList<TrackedPointer>()
     private var lastTouchDown: Long = 0L
     private var pointerCount = 0
+    private var mouseButtonState: Int = 0
+    private var mouseDownTime: Long = 0L
+    private var mouseX: Float = 0f
+    private var mouseY: Float = 0f
 
     @Volatile
     private var scrollThread: SmoothScrollThread? = null
 
     fun noPointersDown(): Boolean = synchronized(lock) {
-        if (pointerCount > 0) {
+        val touchDown = if (pointerCount > 0) {
             pointerCount = cleanAndCountLocked()
-            return@synchronized trackedPointers.none { !it.isUp }
+            trackedPointers.any { !it.isUp }
+        } else {
+            false
         }
-        true
+        !touchDown && mouseButtonState == 0
     }
 
     fun cancelTouches() {
-        val spec = synchronized(lock) {
-            if (trackedPointers.isEmpty()) return
-            val source = if (trackedPointers.firstOrNull()?.toolType == MotionEvent.TOOL_TYPE_MOUSE) {
-                InputDevice.SOURCE_MOUSE
-            } else {
-                InputDevice.SOURCE_TOUCHSCREEN
+        synchronized(lock) {
+            val now = uptimeClock()
+            val specs = ArrayList<MotionEventSpec>(2)
+            if (trackedPointers.isNotEmpty()) {
+                val snapshot = snapshotPointersLocked()
+                pointersState.clear()
+                trackedPointers.clear()
+                pointerCount = 0
+                specs.add(
+                    MotionEventSpec(
+                        downTime = lastTouchDown,
+                        eventTime = now,
+                        action = MotionEvent.ACTION_CANCEL,
+                        pointers = snapshot,
+                        buttonState = 0,
+                        source = InputDevice.SOURCE_TOUCHSCREEN,
+                    )
+                )
             }
-            val snapshot = snapshotPointersLocked()
-            pointersState.clear()
-            trackedPointers.clear()
-            pointerCount = 0
-            MotionEventSpec(
-                downTime = lastTouchDown,
-                eventTime = uptimeClock(),
-                action = MotionEvent.ACTION_CANCEL,
-                pointers = snapshot,
-                buttonState = 0,
-                source = source,
-            )
+            if (mouseButtonState != 0) {
+                val mouseSnapshot = listOf(PointerSpec(0, MotionEvent.TOOL_TYPE_MOUSE, mouseX, mouseY, 1.0f))
+                mouseButtonState = 0
+                specs.add(
+                    MotionEventSpec(
+                        downTime = mouseDownTime,
+                        eventTime = now,
+                        action = MotionEvent.ACTION_CANCEL,
+                        pointers = mouseSnapshot,
+                        buttonState = 0,
+                        source = InputDevice.SOURCE_MOUSE,
+                    )
+                )
+            }
+            specs.forEach { dispatcher.dispatch(it) }
         }
-        dispatcher.dispatch(spec)
     }
 
     fun injectTouch(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float) {
-        val spec = synchronized(lock) {
-            var action = actionIn
-            val now = uptimeClock()
-            val pointerIndex = pointersState.getPointerIndex(pointerId.toLong())
-            if (pointerIndex == -1) {
-                XtLogger.error(TAG, "Too many pointers for virtual-display touch event")
-                return
-            }
-            val scrcpyPointer = pointersState[pointerIndex]
-            scrcpyPointer.point = Point(x, y)
-            scrcpyPointer.pressure = pressure
-
-            val tracked = getOrAddTrackedLocked(pointerId.toLong(), scrcpyPointer.localId)
-            tracked.toolType = MotionEvent.TOOL_TYPE_FINGER
-            tracked.x = x
-            tracked.y = y
-            tracked.pressure = pressure
-
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_HOVER_MOVE) {
-                scrcpyPointer.isUp = true
-                tracked.isUp = true
-            } else if (action == MotionEvent.ACTION_DOWN) {
-                scrcpyPointer.isUp = false
-                tracked.isUp = false
-            }
-
-            val snapshot = snapshotPointersLocked()
-            pointerCount = cleanAndCountLocked()
-
-            if (snapshot.size == 1) {
-                if (action == MotionEvent.ACTION_DOWN) {
-                    lastTouchDown = now
-                }
-            } else {
-                if (action == MotionEvent.ACTION_UP) {
-                    action = MotionEvent.ACTION_POINTER_UP or
-                        (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-                } else if (action == MotionEvent.ACTION_DOWN) {
-                    action = MotionEvent.ACTION_POINTER_DOWN or
-                        (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-                }
-            }
-
-            MotionEventSpec(
-                downTime = lastTouchDown,
-                eventTime = now,
-                action = action,
-                pointers = snapshot,
-                buttonState = 0,
-                source = InputDevice.SOURCE_TOUCHSCREEN,
-            )
+        synchronized(lock) {
+            val spec = buildTouchSpecLocked(actionIn, pointerId.toLong(), pressure, x, y) ?: return
+            dispatcher.dispatch(spec)
         }
-        dispatcher.dispatch(spec)
     }
 
     fun injectMouseClick(
@@ -158,90 +129,95 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         pressed: Boolean,
         actionButton: Int,
     ) {
-        val specs = synchronized(lock) {
-            val now = uptimeClock()
-            val pressure = 1.0f
-            var action = if (pressed) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
-            var buttons = if (pressed) actionButton else 0
-
-            val pointerIndex = pointersState.getPointerIndex(pointerId)
-            if (pointerIndex == -1) {
-                XtLogger.error(TAG, "Too many pointers for virtual-display mouse click")
-                return
-            }
-            val scrcpyPointer = pointersState[pointerIndex]
-            scrcpyPointer.point = Point(x, y)
-            scrcpyPointer.pressure = pressure
-
-            val tracked = getOrAddTrackedLocked(pointerId, scrcpyPointer.localId)
-            tracked.x = x
-            tracked.y = y
-            tracked.pressure = pressure
-
-            val source: Int
+        synchronized(lock) {
             if (pointerId == MouseEventHandler.pointerId.toLong()) {
-                tracked.toolType = MotionEvent.TOOL_TYPE_MOUSE
-                source = InputDevice.SOURCE_MOUSE
-                val up = buttons == 0
-                scrcpyPointer.isUp = up
-                tracked.isUp = up
-            } else {
-                tracked.toolType = MotionEvent.TOOL_TYPE_FINGER
-                source = InputDevice.SOURCE_TOUCHSCREEN
-                buttons = 0
-                val up = action == MotionEvent.ACTION_UP
-                scrcpyPointer.isUp = up
-                tracked.isUp = up
-            }
+                if (actionButton == 0) return
+                val prevButtons = mouseButtonState
+                val newButtons = if (pressed) prevButtons or actionButton else prevButtons and actionButton.inv()
+                if (newButtons == prevButtons) return
 
-            val snapshot = snapshotPointersLocked()
-            pointerCount = cleanAndCountLocked()
-
-            if (snapshot.size == 1) {
-                if (action == MotionEvent.ACTION_DOWN) {
-                    lastTouchDown = now
+                val now = uptimeClock()
+                mouseButtonState = newButtons
+                mouseX = x
+                mouseY = y
+                val pointer = listOf(PointerSpec(0, MotionEvent.TOOL_TYPE_MOUSE, x, y, 1.0f))
+                val specs = if (pressed) {
+                    if (prevButtons == 0) {
+                        mouseDownTime = now
+                        listOf(
+                            MotionEventSpec(
+                                mouseDownTime,
+                                now,
+                                MotionEvent.ACTION_DOWN,
+                                pointer,
+                                newButtons,
+                                InputDevice.SOURCE_MOUSE,
+                            ),
+                            MotionEventSpec(
+                                mouseDownTime,
+                                now,
+                                MotionEvent.ACTION_BUTTON_PRESS,
+                                pointer,
+                                newButtons,
+                                InputDevice.SOURCE_MOUSE,
+                                actionButton = actionButton,
+                            ),
+                        )
+                    } else {
+                        listOf(
+                            MotionEventSpec(
+                                mouseDownTime,
+                                now,
+                                MotionEvent.ACTION_BUTTON_PRESS,
+                                pointer,
+                                newButtons,
+                                InputDevice.SOURCE_MOUSE,
+                                actionButton = actionButton,
+                            ),
+                        )
+                    }
+                } else {
+                    if (newButtons == 0) {
+                        listOf(
+                            MotionEventSpec(
+                                mouseDownTime,
+                                now,
+                                MotionEvent.ACTION_BUTTON_RELEASE,
+                                pointer,
+                                newButtons,
+                                InputDevice.SOURCE_MOUSE,
+                                actionButton = actionButton,
+                            ),
+                            MotionEventSpec(
+                                mouseDownTime,
+                                now,
+                                MotionEvent.ACTION_UP,
+                                pointer,
+                                newButtons,
+                                InputDevice.SOURCE_MOUSE,
+                            ),
+                        )
+                    } else {
+                        listOf(
+                            MotionEventSpec(
+                                mouseDownTime,
+                                now,
+                                MotionEvent.ACTION_BUTTON_RELEASE,
+                                pointer,
+                                newButtons,
+                                InputDevice.SOURCE_MOUSE,
+                                actionButton = actionButton,
+                            ),
+                        )
+                    }
                 }
+                specs.forEach { dispatcher.dispatch(it) }
             } else {
-                if (action == MotionEvent.ACTION_UP) {
-                    action = MotionEvent.ACTION_POINTER_UP or
-                        (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-                } else if (action == MotionEvent.ACTION_DOWN) {
-                    action = MotionEvent.ACTION_POINTER_DOWN or
-                        (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-                }
-            }
-
-            if (source == InputDevice.SOURCE_MOUSE && action == MotionEvent.ACTION_DOWN) {
-                listOf(
-                    MotionEventSpec(lastTouchDown, now, MotionEvent.ACTION_DOWN, snapshot, buttons, source),
-                    MotionEventSpec(
-                        lastTouchDown,
-                        now,
-                        MotionEvent.ACTION_BUTTON_PRESS,
-                        snapshot,
-                        buttons,
-                        source,
-                        actionButton = actionButton,
-                    ),
-                )
-            } else if (source == InputDevice.SOURCE_MOUSE && action == MotionEvent.ACTION_UP) {
-                listOf(
-                    MotionEventSpec(
-                        lastTouchDown,
-                        now,
-                        MotionEvent.ACTION_BUTTON_RELEASE,
-                        snapshot,
-                        buttons,
-                        source,
-                        actionButton = actionButton,
-                    ),
-                    MotionEventSpec(lastTouchDown, now, MotionEvent.ACTION_UP, snapshot, buttons, source),
-                )
-            } else {
-                listOf(MotionEventSpec(lastTouchDown, now, action, snapshot, buttons, source))
+                val action = if (pressed) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
+                val spec = buildTouchSpecLocked(action, pointerId, 1.0f, x, y) ?: return
+                dispatcher.dispatch(spec)
             }
         }
-        specs.forEach { dispatcher.dispatch(it) }
     }
 
     @Synchronized
@@ -257,7 +233,7 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
     }
 
     fun injectScrollStep(x: Float, y: Float, value: Float) {
-        val downTime = synchronized(lock) { lastTouchDown }
+        val downTime = synchronized(lock) { mouseDownTime }
         dispatcher.dispatch(
             MotionEventSpec(
                 downTime = downTime,
@@ -268,6 +244,65 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
                 source = InputDevice.SOURCE_MOUSE,
                 verticalScroll = value,
             )
+        )
+    }
+
+    private fun buildTouchSpecLocked(
+        actionIn: Int,
+        pointerId: Long,
+        pressure: Float,
+        x: Float,
+        y: Float,
+    ): MotionEventSpec? {
+        var action = actionIn
+        val now = uptimeClock()
+        val pointerIndex = pointersState.getPointerIndex(pointerId)
+        if (pointerIndex == -1) {
+            XtLogger.error(TAG, "Too many pointers for virtual-display touch event")
+            return null
+        }
+        val scrcpyPointer = pointersState[pointerIndex]
+        scrcpyPointer.point = Point(x, y)
+        scrcpyPointer.pressure = pressure
+
+        val tracked = getOrAddTrackedLocked(pointerId, scrcpyPointer.localId)
+        tracked.toolType = MotionEvent.TOOL_TYPE_FINGER
+        tracked.x = x
+        tracked.y = y
+        tracked.pressure = pressure
+
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_HOVER_MOVE) {
+            scrcpyPointer.isUp = true
+            tracked.isUp = true
+        } else if (action == MotionEvent.ACTION_DOWN) {
+            scrcpyPointer.isUp = false
+            tracked.isUp = false
+        }
+
+        val snapshot = snapshotPointersLocked()
+        pointerCount = cleanAndCountLocked()
+
+        if (snapshot.size == 1) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                lastTouchDown = now
+            }
+        } else {
+            if (action == MotionEvent.ACTION_UP) {
+                action = MotionEvent.ACTION_POINTER_UP or
+                    (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            } else if (action == MotionEvent.ACTION_DOWN) {
+                action = MotionEvent.ACTION_POINTER_DOWN or
+                    (pointerIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            }
+        }
+
+        return MotionEventSpec(
+            downTime = lastTouchDown,
+            eventTime = now,
+            action = action,
+            pointers = snapshot,
+            buttonState = 0,
+            source = InputDevice.SOURCE_TOUCHSCREEN,
         )
     }
 
