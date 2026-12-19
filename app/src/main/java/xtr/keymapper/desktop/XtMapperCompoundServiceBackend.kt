@@ -50,10 +50,10 @@ class XtMapperCompoundServiceBackend(
     private var compoundBinder: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
     @Volatile
-    private var state: State = State.SHIZUKU_UNAVAILABLE
+    private var state: State = State.CONNECTING
     @Volatile
     private var statusMessage: String =
-        appContext.getString(R.string.vd_status_privileged_unavailable)
+        appContext.getString(R.string.vd_status_connecting)
     private var shizukuListenersRegistered = false
     @Volatile
     private var activeTimeoutRunnable: Runnable? = null
@@ -259,7 +259,7 @@ class XtMapperCompoundServiceBackend(
             drainConnected(current)
             return
         }
-        if (state != State.CONNECTING) {
+        if (connectionGeneration.get() == 0L || state != State.CONNECTING) {
             startConnectLocked()
         }
     }
