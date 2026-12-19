@@ -419,6 +419,7 @@ class VirtualDesktopProfilePolicyTest {
         val noProfileStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
             packageName = "com.example.newgame",
             currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+            profileExplicitlySelected = false,
             sessionIsPaused = true,
             profiles = createProfiles(),
         )
@@ -438,10 +439,61 @@ class VirtualDesktopProfilePolicyTest {
             )
         )
 
+        // App with no app-specific profile falling back to a saved enabled Default -> NO_PROFILE
+        // (consistent with pencil icon offering to create a profile).
+        val enabledDefaultProfiles = createProfiles(
+            mutableMapOf(KeymapProfiles.DEFAULT_PROFILE_NAME to setOf("APPLICATION ", "ENABLED"))
+        )
+        val fallbackDefaultStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
+            packageName = "com.example.newgame",
+            currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+            profileExplicitlySelected = false,
+            sessionIsPaused = false,
+            profiles = enabledDefaultProfiles,
+        )
+        assertEquals(VirtualDesktopActivity.Companion.WindowKeymapStatus.NO_PROFILE, fallbackDefaultStatus)
+        assertTrue(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = fallbackDefaultStatus,
+                packageName = "com.example.newgame",
+                dismissedPackages = emptySet(),
+            )
+        )
+        assertFalse(
+            VirtualDesktopActivity.shouldShowNoProfileBanner(
+                status = fallbackDefaultStatus,
+                packageName = "com.example.newgame",
+                dismissedPackages = setOf("com.example.newgame"),
+            )
+        )
+
+        // Explicitly selected enabled Default -> ACTIVE / PAUSED, no onboarding banner.
+        assertEquals(
+            VirtualDesktopActivity.Companion.WindowKeymapStatus.ACTIVE,
+            VirtualDesktopActivity.resolveWindowKeymapStatus(
+                packageName = "com.example.newgame",
+                currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+                profileExplicitlySelected = true,
+                sessionIsPaused = false,
+                profiles = enabledDefaultProfiles,
+            ),
+        )
+        assertEquals(
+            VirtualDesktopActivity.Companion.WindowKeymapStatus.PAUSED,
+            VirtualDesktopActivity.resolveWindowKeymapStatus(
+                packageName = "com.example.newgame",
+                currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+                profileExplicitlySelected = true,
+                sessionIsPaused = true,
+                profiles = enabledDefaultProfiles,
+            ),
+        )
+
         // Intentionally disabled app profile -> DISABLED, no onboarding banner.
         val disabledAppStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
             packageName = "com.example.game",
             currentProfileName = "game-disabled",
+            profileExplicitlySelected = false,
             sessionIsPaused = true,
             profiles = createProfiles(
                 mutableMapOf("game-disabled" to setOf("APPLICATION com.example.game"))
@@ -460,6 +512,7 @@ class VirtualDesktopProfilePolicyTest {
         val disabledDefaultStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
             packageName = "com.example.newgame",
             currentProfileName = KeymapProfiles.DEFAULT_PROFILE_NAME,
+            profileExplicitlySelected = false,
             sessionIsPaused = true,
             profiles = createProfiles(
                 mutableMapOf(KeymapProfiles.DEFAULT_PROFILE_NAME to setOf("APPLICATION "))
@@ -481,12 +534,14 @@ class VirtualDesktopProfilePolicyTest {
         val activeStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
             packageName = "com.example.game",
             currentProfileName = "game-enabled",
+            profileExplicitlySelected = false,
             sessionIsPaused = false,
             profiles = enabledProfiles,
         )
         val pausedStatus = VirtualDesktopActivity.resolveWindowKeymapStatus(
             packageName = "com.example.game",
             currentProfileName = "game-enabled",
+            profileExplicitlySelected = false,
             sessionIsPaused = true,
             profiles = enabledProfiles,
         )

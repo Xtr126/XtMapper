@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -476,6 +477,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         return resolveWindowKeymapStatus(
             packageName = state.handle.packageName,
             currentProfileName = state.profileName,
+            profileExplicitlySelected = state.profileExplicitlySelected,
             sessionIsPaused = sessionPaused,
             profiles = profiles,
         )
@@ -579,8 +581,16 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             ellipsize = TextUtils.TruncateAt.END
         }
 
+        val messageRes = if (
+            state.profileName == KeymapProfiles.DEFAULT_PROFILE_NAME &&
+            profiles.profileExists(state.profileName)
+        ) {
+            R.string.vd_no_profile_banner_message_default_fallback
+        } else {
+            R.string.vd_no_profile_banner_message
+        }
         val messageView = TextView(themedContext).apply {
-            text = getString(R.string.vd_no_profile_banner_message)
+            text = getString(messageRes)
             setTextColor(bodyColor)
             textSize = 12f
         }
@@ -666,6 +676,20 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         }
         actions.addView(createBtn)
 
+        val actionsScroll = HorizontalScrollView(themedContext).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            addView(
+                actions,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+
         content.addView(titleView)
         content.addView(
             messageView,
@@ -675,7 +699,7 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             ).apply { topMargin = dp(2) },
         )
         content.addView(
-            actions,
+            actionsScroll,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1109,17 +1133,21 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
         internal fun resolveWindowKeymapStatus(
             packageName: String,
             currentProfileName: String,
+            profileExplicitlySelected: Boolean,
             sessionIsPaused: Boolean,
             profiles: KeymapProfiles,
         ): WindowKeymapStatus {
             val hasAppProfile = profiles.getAllProfilesForApp(packageName).isNotEmpty()
             val currentExists = !isReservedProfileKey(currentProfileName) &&
                 profiles.profileExists(currentProfileName)
-            if (!hasAppProfile && !currentExists) {
-                return WindowKeymapStatus.NO_PROFILE
-            }
             if (currentExists && profiles.getProfile(currentProfileName, false).disabled) {
                 return WindowKeymapStatus.DISABLED
+            }
+            val isUnassignedFallbackToDefault = !hasAppProfile &&
+                currentProfileName == KeymapProfiles.DEFAULT_PROFILE_NAME &&
+                !profileExplicitlySelected
+            if ((!hasAppProfile && !currentExists) || isUnassignedFallbackToDefault) {
+                return WindowKeymapStatus.NO_PROFILE
             }
             return if (sessionIsPaused) WindowKeymapStatus.PAUSED else WindowKeymapStatus.ACTIVE
         }

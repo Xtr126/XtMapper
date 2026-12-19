@@ -195,6 +195,7 @@
     <string name="vd_no_profile_toast" tools:ignore="MissingTranslation">No keymap profile for this app yet</string>
     <string name="vd_no_profile_banner_title" tools:ignore="MissingTranslation">No keymap profile for %1$s</string>
     <string name="vd_no_profile_banner_message" tools:ignore="MissingTranslation">Create a profile to map keys and mouse input, or dismiss to keep using this app normally.</string>
+    <string name="vd_no_profile_banner_message_default_fallback" tools:ignore="MissingTranslation">No app profile yet — using Default for now. Create a profile for this app, choose an existing one, or dismiss.</string>
     <string name="vd_no_profile_choose_action" tools:ignore="MissingTranslation">Choose existing</string>
     <string name="vd_no_profile_dismiss_action" tools:ignore="MissingTranslation">Not now</string>
 </resources>
