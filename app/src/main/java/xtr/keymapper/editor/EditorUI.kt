@@ -82,6 +82,8 @@ class EditorUI(
     private val keysContainerView: ViewGroup
 
     private var macroDialog: MacroDialog? = null
+    private var activeMacroCleanup: ((restoreEditorListeners: Boolean) -> Unit)? = null
+    private var pendingMacroResize: Pair<Int, Int>? = null
 
     private val editorUiComponents = EditorUiComponentList()
 
@@ -417,35 +419,64 @@ class EditorUI(
     private fun addMacro() {
         // Stop a previous floating-key capture before macro recording consumes key events.
         keyInFocus = null
+        cancelMacroRecording()
+        val overlay = settingsOverlay ?: return
+        val root = mainView ?: return
+        val wasFocusable = root.isFocusable
         if (mService != null) {
-            mainView!!.setFocusable(true)
+            root.setFocusable(true)
         }
-        val macroStatus = MacroStatus(context, settingsOverlay!!.binding.catalog)
-        val macroView = MacroView(context) { macroView_: MacroView? ->
-            macroStatus.stop()
-
-            keysContainerView.removeView(macroView_)
-            macroView_!!.invalidate()
-
-            mainView!!.setOnKeyListener { _, keyCode, event ->
-                this@EditorUI.onKey(keyCode, event!!)
+        val macroStatus = MacroStatus(context, overlay.binding.catalog)
+        lateinit var macroView: MacroView
+        lateinit var cleanup: (Boolean) -> Unit
+        cleanup = { restoreEditorListeners ->
+            if (activeMacroCleanup === cleanup) {
+                activeMacroCleanup = null
+                macroStatus.stop()
+                keysContainerView.removeView(macroView)
+                macroView.invalidate()
+                overlay.binding.catalog.setOnClickListener(null)
+                overlay.unHideButtons()
+                if (restoreEditorListeners) {
+                    root.setOnKeyListener { _, keyCode, event ->
+                        this@EditorUI.onKey(keyCode, event!!)
+                    }
+                    if (mService == null) root.isFocusable = wasFocusable
+                } else {
+                    root.setOnKeyListener(null)
+                }
             }
-            settingsOverlay.unHideButtons()
-            if (mService == null) mainView.setFocusable(false)
+        }
+        macroView = MacroView(context) {
+            if (activeMacroCleanup !== cleanup) return@MacroView
+            cleanup(true)
+            val resize = pendingMacroResize
+            pendingMacroResize = null
+            if (resize != null && profile != null) {
+                if (startMode == SHOW_KEYMAP_ONLY) reloadKeymap()
+                else reloadKeymap(snapshotCurrentKeymap(resize.first, resize.second))
+            }
             showMacroDialog()
         }
+        activeMacroCleanup = cleanup
         // Hide existing buttons in catalog till macro finish
-        settingsOverlay.hideButtons()
+        overlay.hideButtons()
         macroStatus.start()
 
         keysContainerView.addView(macroView)
-        mainView!!.setOnKeyListener { _, _, event -> macroView.onKey(event!!) }
+        root.setOnKeyListener { _, _, event -> macroView.onKey(event!!) }
 
-        settingsOverlay.binding.catalog.setOnClickListener { macroView.clearCanvasAndFinish() }
+        overlay.binding.catalog.setOnClickListener { macroView.clearCanvasAndFinish() }
+    }
+
+    private fun cancelMacroRecording() {
+        pendingMacroResize = null
+        activeMacroCleanup?.invoke(false)
     }
 
     fun closeEditor() {
         val wasEmbedded = embeddedContainer != null
+        cancelMacroRecording()
         if (startMode == START_EDITOR) saveKeymap()
         if (startMode != SHOW_KEYMAP_ONLY) {
             settingsOverlay!!.onDestroyView()
@@ -516,8 +547,15 @@ class EditorUI(
             val embeddedResized = embeddedContainer != null && oldWidth > 0 && oldHeight > 0 &&
                 (oldWidth != newWidth || oldHeight != newHeight)
             if ((orientationChanged || embeddedResized) && profile != null) {
-                if (startMode == SHOW_KEYMAP_ONLY) reloadKeymap()
-                else reloadKeymap(snapshotCurrentKeymap(oldWidth, oldHeight))
+                if (activeMacroCleanup != null) {
+                    if (pendingMacroResize == null) {
+                        pendingMacroResize = oldWidth to oldHeight
+                    }
+                } else if (startMode == SHOW_KEYMAP_ONLY) {
+                    reloadKeymap()
+                } else {
+                    reloadKeymap(snapshotCurrentKeymap(oldWidth, oldHeight))
+                }
             }
         }
         keysContainerView.post { loadKeymap() }
