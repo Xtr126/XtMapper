@@ -258,10 +258,9 @@ class VirtualDisplayInputSession(
     override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
         if (if (action == InputService.UP) !canInjectRelease() else stopped) return
         if (pointerId in MOUSE_OWNED_POINTER_IDS) {
-            if (action == InputService.UP) {
-                activeMouseAimPointerIds.remove(pointerId)
-            } else if (mouseEventHandler.mouseAimActive) {
-                activeMouseAimPointerIds.add(pointerId)
+            when (action) {
+                InputService.UP -> activeMouseAimPointerIds.remove(pointerId)
+                InputService.DOWN, InputService.MOVE -> activeMouseAimPointerIds.add(pointerId)
             }
         }
         val target = touchJitter.wrapCoordinates(x, y, action, pointerId)
@@ -594,8 +593,6 @@ class VirtualDisplayInputSession(
         if (hadCapture) {
             windowHandle.surfaceView.releasePointerCapture()
         }
-        suppressedMouseButtons = suppressedMouseButtons or trackedMouseButtons
-        trackedMouseButtons = 0
         mouseEventHandler.cancelWaylandActions()
         val mousePointersToRelease = activeMouseAimPointerIds.toList()
         activeMouseAimPointerIds.clear()
@@ -603,6 +600,8 @@ class VirtualDisplayInputSession(
         if (mousePointersToRelease.isNotEmpty()) {
             injector.releaseTouchPointers(mousePointersToRelease)
         }
+        suppressedMouseButtons = suppressedMouseButtons or trackedMouseButtons
+        trackedMouseButtons = 0
         callbacks.onSetCursorVisible(shouldShowVirtualCursor())
     }
 
