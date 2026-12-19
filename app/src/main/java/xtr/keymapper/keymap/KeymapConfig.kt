@@ -299,7 +299,6 @@ class KeymapConfig : Parcelable {
             .putFloat("floating_keys_size", floatingKeysSize)
             .putBoolean("touch_jitter", touchJitter)
             .putFloat("touch_jitter_spread", touchJitterSpread)
-            .putBoolean(PREF_USE_VIRTUAL_DESKTOP, useVirtualDesktop)
         if (saveShortcutKeys) {
             editor
                 .putBoolean("key_grave_mouse_aim", keyGraveMouseAim)
