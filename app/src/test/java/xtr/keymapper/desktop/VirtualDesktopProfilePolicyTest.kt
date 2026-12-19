@@ -332,4 +332,43 @@ class VirtualDesktopProfilePolicyTest {
             )
         )
     }
+    @Test
+    fun remoteServiceHelperModeCheckRejectsMismatchedCachedBackend() {
+        assertFalse(
+            xtr.keymapper.server.RemoteServiceHelper.shouldReuseCachedServiceForMode(
+                requestedShizuku = true,
+                cachedServiceIsShizuku = false,
+                isShellOrSystemBinder = false,
+            )
+        )
+        assertFalse(
+            xtr.keymapper.server.RemoteServiceHelper.shouldReuseCachedServiceForMode(
+                requestedShizuku = false,
+                cachedServiceIsShizuku = true,
+                isShellOrSystemBinder = false,
+            )
+        )
+        assertFalse(
+            xtr.keymapper.server.RemoteServiceHelper.shouldReuseCachedServiceForMode(
+                requestedShizuku = true,
+                cachedServiceIsShizuku = null,
+                isShellOrSystemBinder = false,
+            )
+        )
+        assertTrue(
+            xtr.keymapper.server.RemoteServiceHelper.shouldReuseCachedServiceForMode(
+                requestedShizuku = true,
+                cachedServiceIsShizuku = true,
+                isShellOrSystemBinder = false,
+            )
+        )
+        assertTrue(
+            xtr.keymapper.server.RemoteServiceHelper.shouldReuseCachedServiceForMode(
+                requestedShizuku = true,
+                cachedServiceIsShizuku = null,
+                isShellOrSystemBinder = true,
+            )
+        )
+    }
+
 }
