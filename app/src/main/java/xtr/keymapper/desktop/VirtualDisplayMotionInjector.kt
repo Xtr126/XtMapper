@@ -67,14 +67,16 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
     @Volatile
     private var scrollThread: SmoothScrollThread? = null
 
-    fun noPointersDown(): Boolean = synchronized(lock) {
+    fun noPointersDown(): Boolean = synchronized(lock) { noPointersDownLocked() }
+
+    private fun noPointersDownLocked(): Boolean {
         val touchDown = if (pointerCount > 0) {
             pointerCount = cleanAndCountLocked()
             trackedPointers.any { !it.isUp }
         } else {
             false
         }
-        !touchDown && mouseButtonState == 0
+        return !touchDown && mouseButtonState == 0
     }
 
     fun cancelTouches() {
@@ -294,6 +296,7 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         var action = actionIn
         val now = uptimeClock()
         if (action == MotionEvent.ACTION_HOVER_MOVE) {
+            if (!noPointersDownLocked()) return null
             return MotionEventSpec(
                 downTime = lastTouchDown,
                 eventTime = now,
