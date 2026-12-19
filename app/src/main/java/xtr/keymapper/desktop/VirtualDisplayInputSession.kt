@@ -177,7 +177,7 @@ class VirtualDisplayInputSession(
         loadAndInitializeHandlers()
     }
 
-    private fun loadAndInitializeHandlers() {
+    private fun loadAndInitializeHandlers(requestedPaused: Boolean = isPaused) {
         keymapConfig = KeymapConfig(context)
         currentPointerMode = if (keymapConfig.pointerMode == KeymapConfig.POINTER_SYSTEM) {
             KeymapConfig.POINTER_SYSTEM
@@ -193,9 +193,7 @@ class VirtualDisplayInputSession(
 
         mouseEventHandler.init(viewportWidth, viewportHeight)
         keyEventHandler.init()
-        if (keymapProfile.disabled && !isPaused) {
-            isPaused = true
-        }
+        isPaused = keymapProfile.disabled || requestedPaused
         callbacks.onSetCursorVisible(shouldShowVirtualCursor())
         callbacks.onMoveCursorX(mouseEventHandler.x1)
         callbacks.onMoveCursorY(mouseEventHandler.y1)
@@ -217,12 +215,7 @@ class VirtualDisplayInputSession(
         releaseHeldInputs()
         keyEventHandler.stop()
         mouseEventHandler.stop()
-        loadAndInitializeHandlers()
-        if (preservePausedState && !keymapProfile.disabled) {
-            isPaused = wasPaused
-            callbacks.onSetCursorVisible(shouldShowVirtualCursor())
-            callbacks.onPausedChanged(isPaused)
-        }
+        loadAndInitializeHandlers(requestedPaused = if (preservePausedState) wasPaused else false)
     }
 
     fun setPaused(paused: Boolean) {
