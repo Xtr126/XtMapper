@@ -492,6 +492,48 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
             currentEditor.closeEditor()
             return
         }
+        val profiles = KeymapProfiles(this)
+        if (shouldOfferCreateProfileBeforeEditor(
+                packageName = state.handle.packageName,
+                currentProfileName = state.profileName,
+                profileExplicitlySelected = state.profileExplicitlySelected,
+                profiles = profiles,
+            )
+        ) {
+            offerCreateAppProfileThenEdit(state)
+            return
+        }
+        openInWindowEditor(state)
+    }
+
+    private fun offerCreateAppProfileThenEdit(state: WindowKeymapState) {
+        state.session?.releaseHeldInputs()
+        MaterialAlertDialogBuilder(themedContext)
+            .setTitle(getString(R.string.vd_create_app_profile_title, state.handle.title))
+            .setMessage(R.string.vd_create_app_profile_message)
+            .setPositiveButton(R.string.vd_create_app_profile_action) { _, _ ->
+                if (isFinishing || isDestroyed || state.handle.isClosed) return@setPositiveButton
+                ProfileSelector.createNewProfileForApp(
+                    themedContext,
+                    state.handle.packageName,
+                    enabled = true,
+                    windowMode = DialogWindowMode.ACTIVITY,
+                ) { created ->
+                    if (isFinishing || isDestroyed || state.handle.isClosed) return@createNewProfileForApp
+                    switchWindowProfile(state, created, designateForApp = true)
+                    openInWindowEditor(state)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setOnDismissListener {
+                if (!state.handle.isClosed && state.activeEditor == null) {
+                    state.handle.surfaceView.requestFocus()
+                }
+            }
+            .show()
+    }
+
+    private fun openInWindowEditor(state: WindowKeymapState) {
         val session = state.session
         state.pausedBeforeEditor = session?.isPaused ?: false
         session?.setPaused(true)
@@ -659,6 +701,23 @@ class VirtualDesktopActivity : CompoundDesktopActivity() {
                 explicitlySelected = false,
                 consumedPendingProfile = false,
             )
+        }
+
+        internal fun shouldOfferCreateProfileBeforeEditor(
+            packageName: String,
+            currentProfileName: String,
+            profileExplicitlySelected: Boolean,
+            profiles: KeymapProfiles,
+        ): Boolean {
+            if (profiles.getAllProfilesForApp(packageName).isNotEmpty()) return false
+            val currentExists = !isReservedProfileKey(currentProfileName) &&
+                profiles.profileExists(currentProfileName)
+            if (currentExists && profiles.getProfile(currentProfileName, false).disabled) {
+                return false
+            }
+            if (!currentExists) return true
+            return currentProfileName == KeymapProfiles.DEFAULT_PROFILE_NAME &&
+                !profileExplicitlySelected
         }
     }
 }
