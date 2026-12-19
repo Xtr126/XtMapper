@@ -33,6 +33,15 @@ object RemoteServiceHelper {
     private var service: IRemoteService? = null
 
     @Volatile
+    private var cachedServiceIsShizuku: Boolean? = null
+
+    @Volatile
+    private var desktopFallbackService: IRemoteService? = null
+
+    @Volatile
+    private var desktopFallbackIsShizuku: Boolean? = null
+
+    @Volatile
     private var forceSelectedBackend = false
 
     @Volatile
@@ -138,6 +147,9 @@ object RemoteServiceHelper {
             nativeShellServiceReady.value = false
             nativeShellCaptureEnabled.value = false
             service = null
+            cachedServiceIsShizuku = null
+            desktopFallbackService = null
+            desktopFallbackIsShizuku = null
             forceSelectedBackend = true
             obsolete
         }
@@ -155,6 +167,7 @@ object RemoteServiceHelper {
         private val requestedShizuku: Boolean,
         private val shizukuArgs: Shizuku.UserServiceArgs?,
         private val enforceModeMatch: Boolean = true,
+        private val isDesktopFallback: Boolean = false,
     ) : ServiceConnection {
         @Volatile
         private var connectedBinder: IBinder? = null
@@ -201,8 +214,14 @@ object RemoteServiceHelper {
                 if (service in retiringBinders) {
                     true
                 } else {
-                    RemoteServiceHelper.service = remote
-                    forceSelectedBackend = false
+                    if (isDesktopFallback) {
+                        desktopFallbackService = remote
+                        desktopFallbackIsShizuku = requestedShizuku
+                    } else {
+                        RemoteServiceHelper.service = remote
+                        cachedServiceIsShizuku = requestedShizuku
+                        forceSelectedBackend = false
+                    }
                     if (!requestedShizuku) {
                         activeRootConnections[service] = this
                     }
@@ -219,9 +238,7 @@ object RemoteServiceHelper {
                     synchronized(backendLock) {
                         retiringBinders.remove(service)
                         activeRootConnections.remove(service)
-                        if (RemoteServiceHelper.service?.asBinder() == service) {
-                            RemoteServiceHelper.service = null
-                        }
+                        clearCachedServiceForBinderLocked(service)
                         desktopClients.entries.removeAll { it.value.binder == service }
                     }
                 }, 0)
@@ -229,9 +246,7 @@ object RemoteServiceHelper {
                 synchronized(backendLock) {
                     retiringBinders.remove(service)
                     activeRootConnections.remove(service)
-                    if (RemoteServiceHelper.service?.asBinder() == service) {
-                        RemoteServiceHelper.service = null
-                    }
+                    clearCachedServiceForBinderLocked(service)
                     desktopClients.entries.removeAll { it.value.binder == service }
                 }
             }
@@ -242,6 +257,10 @@ object RemoteServiceHelper {
             connectedBinder?.let { binder ->
                 synchronized(backendLock) {
                     activeRootConnections.remove(binder, this)
+                    if (desktopFallbackService?.asBinder() == binder) {
+                        desktopFallbackService = null
+                        desktopFallbackIsShizuku = null
+                    }
                 }
             }
             if (requestGeneration != backendGeneration ||
@@ -251,7 +270,12 @@ object RemoteServiceHelper {
                 return
             }
             if (service?.asBinder() == connectedBinder) {
-                service = null
+                synchronized(backendLock) {
+                    if (service?.asBinder() == connectedBinder) {
+                        service = null
+                        cachedServiceIsShizuku = null
+                    }
+                }
                 cb.onConnection(null)
             }
         }
@@ -439,6 +463,7 @@ object RemoteServiceHelper {
         val remoteBinder = remote.asBinder()
         shellServiceBinder = remoteBinder
         service = remote
+        cachedServiceIsShizuku = null
         nativeShellServiceReady.value = waydroid
         nativeShellCaptureEnabled.value = captureEnabled
         try {
@@ -449,7 +474,10 @@ object RemoteServiceHelper {
                         nativeShellServiceReady.value = false
                         nativeShellCaptureEnabled.value = false
                     }
-                    if (service?.asBinder() == remoteBinder) service = null
+                    if (service?.asBinder() == remoteBinder) {
+                        service = null
+                        cachedServiceIsShizuku = null
+                    }
                 }
             }, 0)
         } catch (_: RemoteException) {
@@ -458,7 +486,10 @@ object RemoteServiceHelper {
                 nativeShellServiceReady.value = false
                 nativeShellCaptureEnabled.value = false
             }
-            if (service?.asBinder() == remoteBinder) service = null
+            if (service?.asBinder() == remoteBinder) {
+                service = null
+                cachedServiceIsShizuku = null
+            }
         }
         Log.i("xtmapper-startup", "authenticated shell Binder cached: alive=${remoteBinder.isBinderAlive} version=$daemonVersion")
     }
@@ -502,6 +533,7 @@ object RemoteServiceHelper {
                 RemoteService(context.applicationContext).also {
                     it.startedFromShell = true
                     service = it
+                    cachedServiceIsShizuku = null
                 }
             }
             systemAppServiceBinder = resolved.asBinder()
@@ -527,14 +559,25 @@ object RemoteServiceHelper {
         val forceBackend = forceSelectedBackend
 
         val activePointerService = TouchPointer.activeInstance?.mService
-        if (!forceBackend && activePointerService != null &&
-            activePointerService.asBinder().isBinderAlive &&
-            !isBinderRetiring(activePointerService.asBinder())
-        ) {
-            service = activePointerService
-            Log.i("xtmapper-startup", "getInstance: using active TouchPointer service")
-            callback.onConnection(activePointerService)
-            return
+        if (!forceBackend && activePointerService != null) {
+            val usable = synchronized(backendLock) {
+                val activeBinder = activePointerService.asBinder()
+                val isShellOrSystem = activeBinder == shellServiceBinder ||
+                    activeBinder == systemAppServiceBinder
+                val matchesCache = service?.asBinder() == activeBinder &&
+                    shouldReuseCachedServiceForMode(
+                        requestedShizuku = useShizuku,
+                        cachedServiceIsShizuku = cachedServiceIsShizuku,
+                        isShellOrSystemBinder = isShellOrSystem,
+                    )
+                activeBinder.isBinderAlive && activeBinder !in retiringBinders &&
+                    (isShellOrSystem || matchesCache)
+            }
+            if (usable) {
+                Log.i("xtmapper-startup", "getInstance: using active TouchPointer service")
+                callback.onConnection(activePointerService)
+                return
+            }
         }
 
         // 2. Check if we are a system app
@@ -544,10 +587,26 @@ object RemoteServiceHelper {
         }
 
         if (!forceBackend) {
-            val existing = service
-            if (existing != null && existing.asBinder().isBinderAlive &&
-                !isBinderRetiring(existing.asBinder())
-            ) {
+            val existing = synchronized(backendLock) {
+                val candidate = service
+                val candidateBinder = candidate?.asBinder()
+                val isShellOrSystem = candidateBinder != null &&
+                    (candidateBinder == shellServiceBinder || candidateBinder == systemAppServiceBinder)
+                if (candidate != null && candidateBinder != null &&
+                    candidateBinder.isBinderAlive &&
+                    candidateBinder !in retiringBinders &&
+                    shouldReuseCachedServiceForMode(
+                        requestedShizuku = useShizuku,
+                        cachedServiceIsShizuku = cachedServiceIsShizuku,
+                        isShellOrSystemBinder = isShellOrSystem,
+                    )
+                ) {
+                    candidate
+                } else {
+                    null
+                }
+            }
+            if (existing != null) {
                 Log.i("xtmapper-startup", "getInstance: using cached service Binder")
                 callback.onConnection(existing)
                 return
@@ -584,14 +643,29 @@ object RemoteServiceHelper {
         }
     }
 
+    private fun clearCachedServiceForBinderLocked(binder: IBinder) {
+        if (service?.asBinder() == binder) {
+            service = null
+            cachedServiceIsShizuku = null
+        }
+        if (desktopFallbackService?.asBinder() == binder) {
+            desktopFallbackService = null
+            desktopFallbackIsShizuku = null
+        }
+    }
+
+    internal fun shouldReuseCachedServiceForMode(
+        requestedShizuku: Boolean,
+        cachedServiceIsShizuku: Boolean?,
+        isShellOrSystemBinder: Boolean,
+    ): Boolean = isShellOrSystemBinder || cachedServiceIsShizuku == requestedShizuku
+
     private fun isBinderRetiring(binder: IBinder): Boolean =
         synchronized(backendLock) { binder in retiringBinders }
 
     private fun markBinderRetiringLocked(binder: IBinder): RemoteServiceConnection? {
         retiringBinders.add(binder)
-        if (service?.asBinder() == binder) {
-            service = null
-        }
+        clearCachedServiceForBinderLocked(binder)
         return activeRootConnections.remove(binder)
     }
 
@@ -780,7 +854,6 @@ object RemoteServiceHelper {
             activePointerService.asBinder().isBinderAlive &&
             !isBinderRetiring(activePointerService.asBinder())
         ) {
-            service = activePointerService
             deliver(activePointerService)
             return
         }
@@ -793,10 +866,15 @@ object RemoteServiceHelper {
         }
 
         if (!forceBackend) {
-            val existing = service
-            if (existing != null && existing.asBinder().isBinderAlive &&
-                !isBinderRetiring(existing.asBinder())
-            ) {
+            val existing = synchronized(backendLock) {
+                val primary = service?.takeIf {
+                    it.asBinder().isBinderAlive && it.asBinder() !in retiringBinders
+                }
+                primary ?: desktopFallbackService?.takeIf {
+                    it.asBinder().isBinderAlive && it.asBinder() !in retiringBinders
+                }
+            }
+            if (existing != null) {
                 deliver(existing)
                 return
             }
@@ -822,6 +900,7 @@ object RemoteServiceHelper {
             return
         }
 
+        val isDesktopFallback = chooseShizuku != config.isShizukuMode
         val requestGeneration = backendGeneration
         val shizukuArgs = if (chooseShizuku) {
             createShizukuUserServiceArgs(context, requestGeneration)
@@ -834,6 +913,7 @@ object RemoteServiceHelper {
             chooseShizuku,
             shizukuArgs,
             enforceModeMatch = false,
+            isDesktopFallback = isDesktopFallback,
         )
         if (chooseShizuku) {
             bindShizukuService(shizukuArgs!!, connection)
