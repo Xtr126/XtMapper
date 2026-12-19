@@ -3,8 +3,11 @@ package xtr.keymapper.profiles
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import androidx.annotation.UiContext
+import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import xtr.keymapper.R
 import xtr.keymapper.databinding.AppViewBinding
@@ -103,6 +106,28 @@ class ProfileSelector {
             showDialog(builder, windowMode)
         }
 
+        internal enum class NewProfileNameValidation {
+            VALID,
+            INVALID_NAME,
+            NAME_EXISTS,
+        }
+
+        internal fun validateNewProfileName(
+            profileName: String,
+            profiles: KeymapProfiles,
+        ): NewProfileNameValidation {
+            if (profileName.isBlank() ||
+                profileName == KeymapProfiles.KEY_LAST_SELECTED_PROFILE ||
+                profileName.startsWith("designated_profile_")
+            ) {
+                return NewProfileNameValidation.INVALID_NAME
+            }
+            if (profiles.sharedPref.contains(profileName)) {
+                return NewProfileNameValidation.NAME_EXISTS
+            }
+            return NewProfileNameValidation.VALID
+        }
+
         fun createNewProfileForApp(
             @UiContext context: Context,
             packageName: String,
@@ -114,17 +139,38 @@ class ProfileSelector {
             val binding = TextFieldBinding.inflate(LayoutInflater.from(context))
             binding.root.setHint(R.string.profile_name)
             binding.editText.setText(packageName)
+            binding.editText.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    binding.root.error = null
+                }
+            })
 
             builder.setTitle(R.string.dialog_alert_add_profile)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    val selectedProfile = binding.editText.text.toString()
-                    val keymapProfiles = KeymapProfiles(context)
-                    if (keymapProfiles.saveProfile(selectedProfile, arrayListOf(), packageName, enabled, 0, 0)) {
-                        listener.onProfileSelected(selectedProfile)
+                .setPositiveButton(R.string.ok, null)
+                .setNegativeButton(R.string.cancel, null)
+                .setView(binding.root)
+            val dialog = showDialog(builder, windowMode) ?: return
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val selectedProfile = binding.editText.text?.toString()?.trim().orEmpty()
+                val keymapProfiles = KeymapProfiles(context)
+                when (validateNewProfileName(selectedProfile, keymapProfiles)) {
+                    NewProfileNameValidation.INVALID_NAME -> {
+                        binding.root.error = context.getString(R.string.profile_name_invalid)
+                    }
+                    NewProfileNameValidation.NAME_EXISTS -> {
+                        binding.root.error = context.getString(R.string.profile_name_exists)
+                    }
+                    NewProfileNameValidation.VALID -> {
+                        binding.root.error = null
+                        if (keymapProfiles.saveProfile(selectedProfile, arrayListOf(), packageName, enabled, 0, 0)) {
+                            dialog.dismiss()
+                            listener.onProfileSelected(selectedProfile)
+                        }
                     }
                 }
-                .setView(binding.root)
-            showDialog(builder, windowMode)
+            }
         }
 
         fun showAppSelectionDialog(context: Context, listener: OnAppSelectedListener) {
