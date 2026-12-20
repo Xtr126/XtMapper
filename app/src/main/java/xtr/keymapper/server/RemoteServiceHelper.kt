@@ -161,6 +161,50 @@ object RemoteServiceHelper {
         }
     }
 
+    /**
+     * Root bind/unbind/scheduling seam. libsu 5.3.0 can hand back its cached Binder while that
+     * Binder is still retiring, so a rejected root bind is re-issued through this driver.
+     */
+    interface RootBindDriver {
+        fun bind(connection: ServiceConnection)
+        fun unbind(connection: ServiceConnection)
+        fun postDelayed(delayMillis: Long, task: Runnable)
+    }
+
+    private class LibsuRootBindDriver(private val intent: Intent) : RootBindDriver {
+        private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+        override fun bind(connection: ServiceConnection) = RootService.bind(intent, connection)
+
+        override fun unbind(connection: ServiceConnection) = RootService.unbind(connection)
+
+        override fun postDelayed(delayMillis: Long, task: Runnable) {
+            mainHandler.postDelayed(task, delayMillis)
+        }
+    }
+
+    internal const val MAX_ROOT_BIND_RETRIES = 5
+    internal const val ROOT_BIND_RETRY_DELAY_MILLIS = 200L
+
+    internal fun markBinderRetiringForTest(binder: IBinder, retiring: Boolean) {
+        synchronized(backendLock) {
+            if (retiring) retiringBinders.add(binder) else retiringBinders.remove(binder)
+        }
+    }
+
+    internal fun resetRootBindStateForTest() {
+        synchronized(backendLock) {
+            retiringBinders.clear()
+            activeRootConnections.clear()
+            service = null
+            cachedServiceIsShizuku = null
+            desktopFallbackService = null
+            desktopFallbackIsShizuku = null
+        }
+    }
+
+    internal fun backendGenerationForTest(): Long = backendGeneration
+
     class RemoteServiceConnection(
         private val cb: RootRemoteServiceCallback,
         private val requestGeneration: Long,
@@ -168,10 +212,55 @@ object RemoteServiceHelper {
         private val shizukuArgs: Shizuku.UserServiceArgs?,
         private val enforceModeMatch: Boolean = true,
         private val isDesktopFallback: Boolean = false,
+        private val rootBindDriver: RootBindDriver? = null,
+        private val rootBindAttempt: Int = 0,
     ) : ServiceConnection {
         @Volatile
         private var connectedBinder: IBinder? = null
         private val staleBindingReleased = AtomicBoolean(false)
+
+        private fun isSuperseded(): Boolean = synchronized(backendLock) {
+            requestGeneration != backendGeneration ||
+                (enforceModeMatch && requestedShizuku != useShizuku)
+        }
+
+        /**
+         * The root bind returned a retiring Binder. Keep the pending callback and re-issue the
+         * bind with backoff; fail with null once retries are exhausted or the request is superseded.
+         */
+        private fun retryRootBindOrFail() {
+            val driver = rootBindDriver
+            if (requestedShizuku || driver == null ||
+                rootBindAttempt >= MAX_ROOT_BIND_RETRIES || isSuperseded()
+            ) {
+                cb.onConnection(null)
+                return
+            }
+            val delayMillis = ROOT_BIND_RETRY_DELAY_MILLIS * (rootBindAttempt + 1)
+            Log.i("xtmapper-startup", "Root bind returned a retiring Binder; retry ${rootBindAttempt + 1}/$MAX_ROOT_BIND_RETRIES in ${delayMillis}ms")
+            driver.postDelayed(delayMillis) {
+                if (isSuperseded()) {
+                    cb.onConnection(null)
+                    return@postDelayed
+                }
+                val next = RemoteServiceConnection(
+                    cb,
+                    requestGeneration,
+                    requestedShizuku,
+                    shizukuArgs,
+                    enforceModeMatch,
+                    isDesktopFallback,
+                    driver,
+                    rootBindAttempt + 1,
+                )
+                try {
+                    driver.bind(next)
+                } catch (e: Throwable) {
+                    Log.w("xtmapper-startup", "Failed to re-issue root bind", e)
+                    cb.onConnection(null)
+                }
+            }
+        }
 
         private fun releaseStaleBinding(staleBinder: IBinder? = connectedBinder) {
             if (!staleBindingReleased.compareAndSet(false, true)) return
@@ -189,7 +278,7 @@ object RemoteServiceHelper {
                         .onFailure { Log.w("xtmapper-startup", "Failed to stop a stale Shizuku user service", it) }
                 }
             } else {
-                runCatching { RootService.unbind(this) }
+                runCatching { rootBindDriver?.unbind(this) ?: RootService.unbind(this) }
                     .onFailure { Log.w("xtmapper-startup", "Failed to unbind a stale root service connection", it) }
             }
         }
@@ -205,7 +294,7 @@ object RemoteServiceHelper {
             }
             if (staleOrRetiring != null) {
                 releaseStaleBinding(service)
-                if (staleOrRetiring) cb.onConnection(null)
+                if (staleOrRetiring) retryRootBindOrFail()
                 return
             }
 
@@ -230,7 +319,7 @@ object RemoteServiceHelper {
             }
             if (rejectedAsRetiring) {
                 releaseStaleBinding(service)
-                cb.onConnection(null)
+                retryRootBindOrFail()
                 return
             }
             try {
@@ -621,11 +710,13 @@ object RemoteServiceHelper {
         } else {
             null
         }
+        val rootIntent = Intent(context, RootRemoteService::class.java)
         val connection = RemoteServiceConnection(
             callback,
             requestGeneration,
             requestedShizuku,
             shizukuArgs,
+            rootBindDriver = if (requestedShizuku) null else LibsuRootBindDriver(rootIntent),
         )
         if (requestedShizuku) {
             if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -635,8 +726,7 @@ object RemoteServiceHelper {
             }
         } else {
             if (Shell.isAppGrantedRoot() != false) {
-                val intent = Intent(context, RootRemoteService::class.java)
-                RootService.bind(intent, connection)
+                RootService.bind(rootIntent, connection)
             } else {
                 callback.onConnection(null)
             }
@@ -907,6 +997,7 @@ object RemoteServiceHelper {
         } else {
             null
         }
+        val rootIntent = Intent(context, RootRemoteService::class.java)
         val connection = RemoteServiceConnection(
             { remote -> deliver(remote) },
             requestGeneration,
@@ -914,12 +1005,12 @@ object RemoteServiceHelper {
             shizukuArgs,
             enforceModeMatch = false,
             isDesktopFallback = isDesktopFallback,
+            rootBindDriver = if (chooseShizuku) null else LibsuRootBindDriver(rootIntent),
         )
         if (chooseShizuku) {
             bindShizukuService(shizukuArgs!!, connection)
         } else {
-            val intent = Intent(context, RootRemoteService::class.java)
-            RootService.bind(intent, connection)
+            RootService.bind(rootIntent, connection)
         }
     }
 }
