@@ -513,12 +513,14 @@ class VirtualDisplayInputSession(
     }
 
     private fun dispatchCapturedRelativeMove(event: MotionEvent) {
+        // Under pointer capture (SOURCE_MOUSE_RELATIVE) getX()/getY() stay at the frozen cursor
+        // position; the movement delta is only reported through AXIS_RELATIVE_X/Y.
         for (h in 0 until event.historySize) {
-            capturedDxAccum += event.getHistoricalX(h)
-            capturedDyAccum += event.getHistoricalY(h)
+            capturedDxAccum += event.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_X, h)
+            capturedDyAccum += event.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_Y, h)
         }
-        capturedDxAccum += event.x
-        capturedDyAccum += event.y
+        capturedDxAccum += event.getAxisValue(MotionEvent.AXIS_RELATIVE_X)
+        capturedDyAccum += event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)
 
         val dx = capturedDxAccum.toInt()
         val dy = capturedDyAccum.toInt()
