@@ -83,14 +83,15 @@ class ShiftKeyHandlerTest {
         val handler = ShiftKeyHandler(shiftKey)
         val mockService = MockInputInterface()
         val pidProvider = PidProvider()
+        val pid = PidProvider.RESERVED_PID_BASE
 
         handler.handleEvent(keyEvent("KEY_A", InputService.DOWN), mockService, pidProvider)
         assertEquals(1, mockService.events.size)
-        assertEquals(RecordedEvent(100f, 200f, InputService.DOWN, 0), mockService.events[0])
+        assertEquals(RecordedEvent(100f, 200f, InputService.DOWN, pid), mockService.events[0])
 
         handler.handleEvent(keyEvent("KEY_A", InputService.UP), mockService, pidProvider)
         assertEquals(2, mockService.events.size)
-        assertEquals(RecordedEvent(100f, 200f, InputService.UP, 0), mockService.events[1])
+        assertEquals(RecordedEvent(100f, 200f, InputService.UP, pid), mockService.events[1])
     }
 
     @Test
@@ -99,14 +100,15 @@ class ShiftKeyHandlerTest {
         val handler = ShiftKeyHandler(shiftKey)
         val mockService = MockInputInterface()
         val pidProvider = PidProvider()
+        val pid = PidProvider.RESERVED_PID_BASE
 
         handler.handleEvent(keyEvent("KEY_B", InputService.DOWN), mockService, pidProvider)
         assertEquals(1, mockService.events.size)
-        assertEquals(RecordedEvent(500f, 600f, InputService.DOWN, 0), mockService.events[0])
+        assertEquals(RecordedEvent(500f, 600f, InputService.DOWN, pid), mockService.events[0])
 
         handler.handleEvent(keyEvent("KEY_B", InputService.UP), mockService, pidProvider)
         assertEquals(2, mockService.events.size)
-        assertEquals(RecordedEvent(500f, 600f, InputService.UP, 0), mockService.events[1])
+        assertEquals(RecordedEvent(500f, 600f, InputService.UP, pid), mockService.events[1])
     }
 
     @Test
@@ -115,13 +117,14 @@ class ShiftKeyHandlerTest {
         val handler = ShiftKeyHandler(shiftKey)
         val mockService = MockInputInterface()
         val pidProvider = PidProvider()
+        val pid = PidProvider.RESERVED_PID_BASE
 
         handler.handleEvent(keyEvent("KEY_A", InputService.DOWN), mockService, pidProvider)
-        assertEquals(RecordedEvent(100f, 200f, InputService.DOWN, 0), mockService.events[0])
+        assertEquals(RecordedEvent(100f, 200f, InputService.DOWN, pid), mockService.events[0])
 
         handler.handleEvent(keyEvent("KEY_B", InputService.DOWN), mockService, pidProvider)
         assertEquals(2, mockService.events.size)
-        assertEquals(RecordedEvent(500f, 600f, InputService.MOVE, 0), mockService.events[1])
+        assertEquals(RecordedEvent(500f, 600f, InputService.MOVE, pid), mockService.events[1])
 
         // Key 2 still held, so releasing Key 1 injects no event
         handler.handleEvent(keyEvent("KEY_A", InputService.UP), mockService, pidProvider)
@@ -129,7 +132,7 @@ class ShiftKeyHandlerTest {
 
         handler.handleEvent(keyEvent("KEY_B", InputService.UP), mockService, pidProvider)
         assertEquals(3, mockService.events.size)
-        assertEquals(RecordedEvent(500f, 600f, InputService.UP, 0), mockService.events[2])
+        assertEquals(RecordedEvent(500f, 600f, InputService.UP, pid), mockService.events[2])
     }
 
     @Test
@@ -138,18 +141,19 @@ class ShiftKeyHandlerTest {
         val handler = ShiftKeyHandler(shiftKey)
         val mockService = MockInputInterface()
         val pidProvider = PidProvider()
+        val pid = PidProvider.RESERVED_PID_BASE
 
         handler.handleEvent(keyEvent("KEY_A", InputService.DOWN), mockService, pidProvider)
         handler.handleEvent(keyEvent("KEY_B", InputService.DOWN), mockService, pidProvider)
-        assertEquals(RecordedEvent(500f, 600f, InputService.MOVE, 0), mockService.events[1])
+        assertEquals(RecordedEvent(500f, 600f, InputService.MOVE, pid), mockService.events[1])
 
         handler.handleEvent(keyEvent("KEY_B", InputService.UP), mockService, pidProvider)
         assertEquals(3, mockService.events.size)
-        assertEquals(RecordedEvent(100f, 200f, InputService.MOVE, 0), mockService.events[2])
+        assertEquals(RecordedEvent(100f, 200f, InputService.MOVE, pid), mockService.events[2])
 
         handler.handleEvent(keyEvent("KEY_A", InputService.UP), mockService, pidProvider)
         assertEquals(4, mockService.events.size)
-        assertEquals(RecordedEvent(100f, 200f, InputService.UP, 0), mockService.events[3])
+        assertEquals(RecordedEvent(100f, 200f, InputService.UP, pid), mockService.events[3])
     }
 
     @Test
@@ -158,18 +162,19 @@ class ShiftKeyHandlerTest {
         val handler = ShiftKeyHandler(shiftKey)
         val mockService = MockInputInterface()
         val pidProvider = PidProvider()
+        val pid = PidProvider.RESERVED_PID_BASE
 
         handler.handleEvent(keyEvent("KEY_B", InputService.DOWN), mockService, pidProvider)
-        assertEquals(RecordedEvent(500f, 600f, InputService.DOWN, 0), mockService.events[0])
+        assertEquals(RecordedEvent(500f, 600f, InputService.DOWN, pid), mockService.events[0])
 
         handler.handleEvent(keyEvent("KEY_A", InputService.DOWN), mockService, pidProvider)
-        assertEquals(RecordedEvent(100f, 200f, InputService.MOVE, 0), mockService.events[1])
+        assertEquals(RecordedEvent(100f, 200f, InputService.MOVE, pid), mockService.events[1])
 
         handler.handleEvent(keyEvent("KEY_A", InputService.UP), mockService, pidProvider)
-        assertEquals(RecordedEvent(500f, 600f, InputService.MOVE, 0), mockService.events[2])
+        assertEquals(RecordedEvent(500f, 600f, InputService.MOVE, pid), mockService.events[2])
 
         handler.handleEvent(keyEvent("KEY_B", InputService.UP), mockService, pidProvider)
-        assertEquals(RecordedEvent(500f, 600f, InputService.UP, 0), mockService.events[3])
+        assertEquals(RecordedEvent(500f, 600f, InputService.UP, pid), mockService.events[3])
     }
 
     @Test
@@ -262,7 +267,7 @@ class ShiftKeyHandlerTest {
             scheduler = scheduler
         )
         assertEquals(1, mockService.events.size)
-        assertEquals(RecordedEvent(100f, 200f, InputService.DOWN, 0), mockService.events[0])
+        assertEquals(RecordedEvent(100f, 200f, InputService.DOWN, PidProvider.RESERVED_PID_BASE), mockService.events[0])
 
         handler.handleEvent(
             keyEvent("KEY_B", InputService.DOWN),

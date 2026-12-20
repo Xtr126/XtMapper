@@ -310,7 +310,7 @@ class KeyEventHandler(
 
     companion object {
         // Keep cancellable macro pointer IDs disjoint from direct keys (0..35, 2M+),
-        // mouse pointers (36..38), dpad pointers (39..41), and PidProvider (0+).
+        // mouse pointers (36..38), dpad pointers (39..41), and PidProvider (42+).
         internal const val MACRO_POINTER_ID_BASE = 1_000_000
         internal const val DIRECT_KEY_OVERFLOW_PID_BASE = 2_000_000
     }
