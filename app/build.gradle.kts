@@ -23,8 +23,8 @@ android {
         applicationId = "xtr.keymapper"
         minSdk = 25
         targetSdk = 34
-        versionCode = 27
-        versionName = "2.7.0"
+        versionCode = 28
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
