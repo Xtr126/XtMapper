@@ -231,15 +231,14 @@ void testVirtualDevicesSkippedWithoutClearingResults() {
 	addDevice("/dev/input/event0", touchpadProfile("Real Touchpad"));
 	addDevice("/dev/input/event1", touchpadProfile(x_virtual_touch));
 	addDevice("/dev/input/event2", touchpadProfile(x_virtual_mouse));
-	addDevice("/dev/input/event3", touchpadProfile("x-virtual-tablet"));
-	addDevice("/dev/input/event4", touchpadProfile("Second Real Touchpad"));
+	addDevice("/dev/input/event3", touchpadProfile("Second Real Touchpad"));
 	auto r = scanTouchpadDevices(makeOps());
 	CHECK(r.status == TouchpadScanStatus::OK);
 	CHECK_EQ(r.fds.size(), 2);
 	CHECK_EQ(r.fds[0], 100);
-	CHECK_EQ(r.fds[1], 104);
+	CHECK_EQ(r.fds[1], 103);
 	CHECK_EQ(g_grabbed.size(), 2);
-	CHECK_EQ(g_closed.size(), 3); // the three virtual fds were closed
+	CHECK_EQ(g_closed.size(), 2); // the two virtual fds were closed
 }
 
 void testGrabFailureSkipsDevice() {

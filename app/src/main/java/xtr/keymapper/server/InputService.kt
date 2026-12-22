@@ -21,26 +21,7 @@ import xtr.keymapper.log.XtLogger
 import xtr.keymapper.server.event.KeyEventHandler
 import xtr.keymapper.server.event.MouseEventHandler
 
-internal interface MouseCursorNativeOps {
-    fun init(service: InputService, width: Int, height: Int): Int
-    fun setX(service: InputService, x: Int)
-    fun setY(service: InputService, y: Int)
-}
-
-internal object RealMouseCursorNativeOps : MouseCursorNativeOps {
-    override fun init(service: InputService, width: Int, height: Int): Int =
-        service.initNativeMouseCursor(width, height)
-
-    override fun setX(service: InputService, x: Int) {
-        service.cursorSetX(x)
-    }
-
-    override fun setY(service: InputService, y: Int) {
-        service.cursorSetY(y)
-    }
-}
-
-class InputService internal constructor(
+class InputService @Throws(RemoteException::class) constructor(
     profile: KeymapProfile,
     keymapConfig: KeymapConfig,
     private val mCallback: IRemoteServiceCallback,
@@ -49,33 +30,8 @@ class InputService internal constructor(
     private val cursorView: View?,
     private val isWaylandClient: Boolean,
     displayId: Int,
-    private val touchpadSessions: TouchpadSessionRegistry<InputService>,
-    private val mouseCursorOps: MouseCursorNativeOps,
+    private val touchpadSessions: TouchpadSessionRegistry<InputService>
 ) : IInputInterface {
-
-    @Throws(RemoteException::class)
-    constructor(
-        profile: KeymapProfile,
-        keymapConfig: KeymapConfig,
-        mCallback: IRemoteServiceCallback,
-        screenWidth: Int,
-        screenHeight: Int,
-        cursorView: View?,
-        isWaylandClient: Boolean,
-        displayId: Int,
-        touchpadSessions: TouchpadSessionRegistry<InputService>,
-    ) : this(
-        profile,
-        keymapConfig,
-        mCallback,
-        screenWidth,
-        screenHeight,
-        cursorView,
-        isWaylandClient,
-        displayId,
-        touchpadSessions,
-        RealMouseCursorNativeOps,
-    )
 
     override var keymapConfig: KeymapConfig = keymapConfig
     override var keymapProfile: KeymapProfile = profile
@@ -84,7 +40,6 @@ class InputService internal constructor(
     override val callback: IRemoteServiceCallback = mCallback
     private val input: Input
     private val touchpadInputMode: Int
-    private val currentPointerMode: Int
     private val usesHostCursor = keymapConfig.usePhysicalWaylandShortcuts
 
     private val mHandler = Handler(Looper.getMainLooper())
@@ -103,21 +58,14 @@ class InputService internal constructor(
 
     init {
         profile.scale(screenWidth.toFloat(), screenHeight.toFloat())
-        currentPointerMode = keymapConfig.pointerMode
         input = Input(displayId)
 
-        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor) && cursorView == null) {
-            val message = "Server cursor unavailable; using client cursor overlay for pointerMode=$currentPointerMode"
-            Log.i(RemoteService.TAG, message)
-            XtLogger.info(RemoteService.TAG, message)
-        }
-        if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
-            mouseCursorOps.init(this, screenWidth, screenHeight)
-            // Reduce visibility of system pointer
-            mouseCursorOps.setX(this, 0)
-            mouseCursorOps.setY(this, 0)
-        }
-        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) {
+        if (CursorOverlayPolicy.usesOverlayCursor(usesHostCursor)) {
+            if (cursorView == null) {
+                val message = "Server cursor unavailable; using client cursor overlay"
+                Log.i(RemoteService.TAG, message)
+                XtLogger.info(RemoteService.TAG, message)
+            }
             showCursor()
         }
 
@@ -152,9 +100,7 @@ class InputService internal constructor(
     }
 
     override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {
-        if (CursorOverlayPolicy.usesTouchHover(currentPointerMode)) {
-            input.injectHoverIfIdle(pointerId, x, y)
-        }
+        input.injectHoverIfIdle(pointerId, x, y)
     }
 
     override fun injectRightClickEvent(x: Float, y: Float, pointerId: Int, pressed: Boolean) {
@@ -207,43 +153,33 @@ class InputService internal constructor(
     }
 
     override fun moveCursorX(x: Int) {
-        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) {
-            val view = cursorView
-            if (view != null) {
-                mHandler.post { view.x = x.toFloat() }
-            } else {
-                try {
-                    mCallback.setCursorX(x)
-                } catch (ignored: RemoteException) {
-                }
+        if (!CursorOverlayPolicy.usesOverlayCursor(usesHostCursor)) return
+        val view = cursorView
+        if (view != null) {
+            mHandler.post { view.x = x.toFloat() }
+        } else {
+            try {
+                mCallback.setCursorX(x)
+            } catch (ignored: RemoteException) {
             }
-        }
-        if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
-            // To avoid conflict with touch input when moving virtual pointer
-            if (input.noPointersDown()) mouseCursorOps.setX(this, x)
         }
     }
 
     override fun moveCursorY(y: Int) {
-        if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) {
-            val view = cursorView
-            if (view != null) {
-                mHandler.post { view.y = y.toFloat() }
-            } else {
-                try {
-                    mCallback.setCursorY(y)
-                } catch (ignored: RemoteException) {
-                }
+        if (!CursorOverlayPolicy.usesOverlayCursor(usesHostCursor)) return
+        val view = cursorView
+        if (view != null) {
+            mHandler.post { view.y = y.toFloat() }
+        } else {
+            try {
+                mCallback.setCursorY(y)
+            } catch (ignored: RemoteException) {
             }
-        }
-        if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
-            // To avoid conflict with touch input when moving virtual pointer
-            if (input.noPointersDown()) mouseCursorOps.setY(this, y)
         }
     }
 
     override fun hideCursor() {
-        if (!CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) return
+        if (!CursorOverlayPolicy.usesOverlayCursor(usesHostCursor)) return
         val view = cursorView
         if (view != null) {
             mHandler.post { view.visibility = View.GONE }
@@ -257,7 +193,7 @@ class InputService internal constructor(
     }
 
     override fun showCursor() {
-        if (!CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) return
+        if (!CursorOverlayPolicy.usesOverlayCursor(usesHostCursor)) return
         val view = cursorView
         if (view != null) {
             mHandler.post { view.visibility = View.VISIBLE }
@@ -371,14 +307,6 @@ class InputService internal constructor(
 
     private external fun openDevice(device: String): Int
     private external fun stopMouse()
-
-    // mouse cursor created with uinput in mouse_cursor.cpp
-    external fun cursorSetX(x: Int)
-    external fun cursorSetY(y: Int)
-    private external fun initMouseCursor(width: Int, height: Int): Int
-    external fun destroyUinputDev()
-
-    internal fun initNativeMouseCursor(width: Int, height: Int): Int = initMouseCursor(width, height)
 
     external fun setMouseLock(lock: Boolean)
 

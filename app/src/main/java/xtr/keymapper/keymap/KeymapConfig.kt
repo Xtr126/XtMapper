@@ -81,7 +81,7 @@ class KeymapConfig : Parcelable {
     var blockKeyboardShortcutKeyModifier: String? = null
 
     @JvmField
-    var pointerMode = 0
+    var pointerMode = POINTER_OVERLAY
 
     @JvmField
     var mouseAimShortcutKey: String? = null
@@ -153,7 +153,8 @@ class KeymapConfig : Parcelable {
         pauseResumeShortcutKeyModifier = parcel.readString()
         launchEditorShortcutKeyModifier = parcel.readString()
         switchProfileShortcutKeyModifier = parcel.readString()
-        pointerMode = parcel.readInt()
+        parcel.readInt() // Legacy pointer mode slot kept for Parcel compatibility.
+        pointerMode = POINTER_OVERLAY
         mouseAimShortcutKey = parcel.readString()
         mouseAimToggle = parcel.readByte().toInt() != 0
         touchpadInputMode = parcel.readInt()
@@ -196,7 +197,7 @@ class KeymapConfig : Parcelable {
         dest.writeString(pauseResumeShortcutKeyModifier)
         dest.writeString(launchEditorShortcutKeyModifier)
         dest.writeString(switchProfileShortcutKeyModifier)
-        dest.writeInt(pointerMode)
+        dest.writeInt(POINTER_OVERLAY)
         dest.writeString(mouseAimShortcutKey)
         dest.writeByte((if (mouseAimToggle) 1 else 0).toByte())
         dest.writeInt(touchpadInputMode)
@@ -250,7 +251,7 @@ class KeymapConfig : Parcelable {
         swipeDelayMs = sharedPref.getInt("swipe_delay_ms", 10)
 
         touchpadInputMode = sharedPref.getInt("touchpad_input_mode", TOUCHPAD_DISABLED)
-        pointerMode = sharedPref.getInt("pointer_mode", POINTER_OVERLAY)
+        pointerMode = POINTER_OVERLAY
 
         floatingKeysSize = sharedPref.getFloat("floating_keys_size", 1f)
         touchJitter = sharedPref.getBoolean("touch_jitter", false)
@@ -284,7 +285,7 @@ class KeymapConfig : Parcelable {
             .putInt("swipe_delay_ms", swipeDelayMs)
             .putInt("shift_transition_ms", shiftTransitionMs)
             .putBoolean("block_keyboard_input", blockKeyboardInput)
-            .putInt("pointer_mode", pointerMode)
+            .putInt("pointer_mode", POINTER_OVERLAY)
             .putFloat("floating_keys_size", floatingKeysSize)
             .putBoolean("touch_jitter", touchJitter)
             .putFloat("touch_jitter_spread", touchJitterSpread)
@@ -318,9 +319,7 @@ class KeymapConfig : Parcelable {
         const val TOUCHPAD_RELATIVE = 4
         const val TOUCHPAD_DISABLED = 5
 
-        const val POINTER_SYSTEM = 6
         const val POINTER_OVERLAY = 7
-        const val POINTER_COMBINED = 8
 
         @JvmField
         val CREATOR: Parcelable.Creator<KeymapConfig> = object : Parcelable.Creator<KeymapConfig> {

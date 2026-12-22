@@ -104,7 +104,6 @@ class WaydroidInputReleaseTest {
         instrumentation.runOnMainSync {
             val config = KeymapConfig(null).apply {
                 usePhysicalWaylandShortcuts = true
-                pointerMode = KeymapConfig.POINTER_SYSTEM
             }
             service = InputService(
                 KeymapProfile(), config, IRemoteServiceCallback.Default(), 800, 600,

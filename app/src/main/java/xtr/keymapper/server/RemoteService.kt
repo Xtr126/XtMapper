@@ -550,8 +550,8 @@ class RemoteService @JvmOverloads constructor(
             profile.waydroidShortcuts?.applyTo(keymapConfig)
         }
         lastActivationReason = activationReason
-        Log.i(TAG, "startServer: requested wayland=$isWaylandClient display=$displayId reason=$activationReason pointerMode=${keymapConfig.pointerMode} thread=${Thread.currentThread().name}")
-        XtLogger.info(TAG, "startServer requested wayland=$isWaylandClient display=$displayId reason=$activationReason pointerMode=${keymapConfig.pointerMode}")
+        Log.i(TAG, "startServer: requested wayland=$isWaylandClient display=$displayId reason=$activationReason thread=${Thread.currentThread().name}")
+        XtLogger.info(TAG, "startServer requested wayland=$isWaylandClient display=$displayId reason=$activationReason")
         val clientBinder = cb.asBinder()
         val deathRecipient = object : IBinder.DeathRecipient {
             override fun binderDied() {
@@ -658,7 +658,6 @@ class RemoteService @JvmOverloads constructor(
             sdkInt = Build.VERSION.SDK_INT,
             myUid = Process.myUid(),
             appUid = resolveAppUidOrNull(),
-            pointerMode = keymapConfig.pointerMode,
             isNativeWayland = nativeWaylandFd != null,
             serverCursorUnavailable = serverCursorOverlayUnavailable,
         )
@@ -668,10 +667,10 @@ class RemoteService @JvmOverloads constructor(
         } else {
             mWindowManager = null
             cursorView = null
-            if (nativeWaylandFd == null && keymapConfig.pointerMode != KeymapConfig.POINTER_SYSTEM) {
+            if (nativeWaylandFd == null) {
                 XtLogger.info(
                     TAG,
-                    "Skipping server cursor overlay (sdk=${Build.VERSION.SDK_INT}, uid=${Process.myUid()}, pointerMode=${keymapConfig.pointerMode}); using client cursor overlay"
+                    "Skipping server cursor overlay (sdk=${Build.VERSION.SDK_INT}, uid=${Process.myUid()}); using client cursor overlay"
                 )
             }
         }
@@ -799,7 +798,6 @@ class RemoteService @JvmOverloads constructor(
             "stop rejected input service" to { service.stop() },
             "stop mouse reader for rejected service" to { service.stopMouseIfStarted() },
             "stop touchpad for rejected service" to { service.stopTouchpad() },
-            "destroy uinput for rejected service" to { service.destroyUinputDev() },
         )
     }
 
@@ -932,7 +930,6 @@ class RemoteService @JvmOverloads constructor(
                             Log.i(TAG, "stopServer: native mouse cleanup returned")
                         },
                         "stop touchpad" to { service.stopTouchpad() },
-                        "destroy uinput" to { service.destroyUinputDev() },
                         "mouse device connection" to { mouseDevice.disconnect() },
                         "clear input service slot" to { mInputService.clear() },
                     )
@@ -1028,7 +1025,6 @@ class RemoteService @JvmOverloads constructor(
          */
         fun loadLibraries() {
             System.loadLibrary("mouse_read")
-            System.loadLibrary("mouse_cursor")
             System.loadLibrary("touchpad_direct")
             System.loadLibrary("touchpad_relative")
             System.loadLibrary("keyboard_grab")

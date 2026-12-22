@@ -216,32 +216,11 @@ class InputConcurrencyInstrumentationTest {
         }
     }
 
-    private class RecordingMouseCursorNativeOps : MouseCursorNativeOps {
-        val initCalls = mutableListOf<Pair<Int, Int>>()
-        val setXCalls = mutableListOf<Int>()
-        val setYCalls = mutableListOf<Int>()
-
-        override fun init(service: InputService, width: Int, height: Int): Int {
-            initCalls.add(width to height)
-            return 1
-        }
-
-        override fun setX(service: InputService, x: Int) {
-            setXCalls.add(x)
-        }
-
-        override fun setY(service: InputService, y: Int) {
-            setYCalls.add(y)
-        }
-    }
-
     @Test
-    fun overlayModeUsesClientCursorWithoutDowngradingWhileSystemModeSkipsClientCursorCallbacks() {
+    fun overlayModeUsesClientCursorAndHoverWhileHostCursorSkipsClientCallbacks() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val overlayRecorder = MotionRecorder()
-        val systemRecorder = MotionRecorder()
-        val overlayCursorOps = RecordingMouseCursorNativeOps()
-        val systemCursorOps = RecordingMouseCursorNativeOps()
+        val hostCursorRecorder = MotionRecorder()
         val previousManager = Input.inputManager
         val previousMethod = Input.injectInputEventMethod
 
@@ -266,9 +245,9 @@ class InputConcurrencyInstrumentationTest {
         }
 
         val overlayCallback = TrackingCallback()
-        val systemCallback = TrackingCallback()
+        val hostCursorCallback = TrackingCallback()
         var overlayService: InputService? = null
-        var systemService: InputService? = null
+        var hostCursorService: InputService? = null
 
         try {
             instrumentation.runOnMainSync {
@@ -278,7 +257,7 @@ class InputConcurrencyInstrumentationTest {
                 Input.inputManager = overlayRecorder
                 val overlayConfig = KeymapConfig(null).apply {
                     inputMode = KeymapConfig.MODE_SHIZUKU
-                    pointerMode = KeymapConfig.POINTER_OVERLAY
+                    usePhysicalWaylandShortcuts = false
                 }
                 overlayService = InputService(
                     profile = KeymapProfile(),
@@ -290,7 +269,6 @@ class InputConcurrencyInstrumentationTest {
                     isWaylandClient = false,
                     displayId = Display.DEFAULT_DISPLAY,
                     touchpadSessions = TouchpadSessionRegistry(RealTouchpadNativeOps),
-                    mouseCursorOps = overlayCursorOps,
                 ).also { svc ->
                     svc.moveCursorX(120)
                     svc.moveCursorY(240)
@@ -305,26 +283,22 @@ class InputConcurrencyInstrumentationTest {
                 assertEquals(1, synchronized(overlayRecorder.events) {
                     overlayRecorder.events.count { it.actionMasked == MotionEvent.ACTION_HOVER_MOVE }
                 })
-                assertTrue(overlayCursorOps.initCalls.isEmpty())
-                assertTrue(overlayCursorOps.setXCalls.isEmpty())
-                assertTrue(overlayCursorOps.setYCalls.isEmpty())
 
-                Input.inputManager = systemRecorder
-                val systemConfig = KeymapConfig(null).apply {
+                Input.inputManager = hostCursorRecorder
+                val hostCursorConfig = KeymapConfig(null).apply {
                     inputMode = KeymapConfig.MODE_SHIZUKU
-                    pointerMode = KeymapConfig.POINTER_SYSTEM
+                    usePhysicalWaylandShortcuts = true
                 }
-                systemService = InputService(
+                hostCursorService = InputService(
                     profile = KeymapProfile(),
-                    keymapConfig = systemConfig,
-                    mCallback = systemCallback,
+                    keymapConfig = hostCursorConfig,
+                    mCallback = hostCursorCallback,
                     screenWidth = 800,
                     screenHeight = 600,
                     cursorView = null,
                     isWaylandClient = false,
                     displayId = Display.DEFAULT_DISPLAY,
                     touchpadSessions = TouchpadSessionRegistry(RealTouchpadNativeOps),
-                    mouseCursorOps = systemCursorOps,
                 ).also { svc ->
                     svc.moveCursorX(120)
                     svc.moveCursorY(240)
@@ -332,22 +306,19 @@ class InputConcurrencyInstrumentationTest {
                     svc.hideCursor()
                 }
 
-                assertEquals(0, systemCallback.enableCount.get())
-                assertEquals(0, systemCallback.setXCount.get())
-                assertEquals(0, systemCallback.setYCount.get())
-                assertEquals(0, systemCallback.disableCount.get())
-                assertEquals(0, synchronized(systemRecorder.events) {
-                    systemRecorder.events.count { it.actionMasked == MotionEvent.ACTION_HOVER_MOVE }
+                assertEquals(0, hostCursorCallback.enableCount.get())
+                assertEquals(0, hostCursorCallback.setXCount.get())
+                assertEquals(0, hostCursorCallback.setYCount.get())
+                assertEquals(0, hostCursorCallback.disableCount.get())
+                assertEquals(1, synchronized(hostCursorRecorder.events) {
+                    hostCursorRecorder.events.count { it.actionMasked == MotionEvent.ACTION_HOVER_MOVE }
                 })
-                assertEquals(listOf(800 to 600), systemCursorOps.initCalls)
-                assertEquals(listOf(0, 120), systemCursorOps.setXCalls)
-                assertEquals(listOf(0, 240), systemCursorOps.setYCalls)
             }
         } finally {
             instrumentation.runOnMainSync {
                 try {
                     overlayService?.stop()
-                    systemService?.stop()
+                    hostCursorService?.stop()
                 } finally {
                     Input.inputManager = previousManager
                     Input.injectInputEventMethod = previousMethod

@@ -54,7 +54,6 @@
     <string name="disable_auto_profile">禁用自动分析</string>
     <string name="touchpad_input">触摸板输入</string>
     <string name="use_shizuku">使用 Shizuku</string>
-    <string name="pointer">指针模式</string>
     <string name="open_editor_as_overlay">以叠加方式打开编辑器</string>
     <!--  Keymap editor  -->
     <string name="d_pad">方向键</string>
@@ -67,10 +66,7 @@
     <!--  Mouse Aim  -->
     <string name="toggle">切换</string>
     <string name="hold">按住</string>
-    <!--  Pointer Mode  -->
-    <string name="combined">组合</string>
     <string name="overlay">叠加</string>
-    <string name="system">跟随系统</string>
     <!--  Touchpad  -->
     <string name="relative">相对模式</string>
     <string name="disabled">禁用</string>

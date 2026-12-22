@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "evdev_common.h"
-#include "mouse_cursor.h"
 
 namespace {
 
