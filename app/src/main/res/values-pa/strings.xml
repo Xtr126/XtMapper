@@ -55,7 +55,6 @@
     <string name="disable_auto_profile">ਆਟੋ ਪ੍ਰੋਫਾਈਲਿੰਗ ਨੂੰ ਬੰਦ ਕਰੋ</string>
     <string name="touchpad_input">ਟੱਚਪੈਡ ਇਨਪੁਟ</string>
     <string name="use_shizuku">Shizuku ਵਰਤੋ</string>
-    <string name="pointer">ਪੁਆਇੰਟਰ ਮੋਡ</string>
     <string name="open_editor_as_overlay">ਓਵਰਲੇਅ ਵਜੋਂ ਏਡੀਟਰ ਖੋਲ੍ਹੋ</string>
     <!--  Keymap editor  -->
     <string name="d_pad">ਡੀ-ਪੈਡ</string>
@@ -68,10 +67,7 @@
     <!--  Mouse Aim  -->
     <string name="toggle">ਟੌਗਲ</string>
     <string name="hold">ਦਬਾਕੇ ਰੱਖਣਾ</string>
-    <!--  Pointer Mode  -->
-    <string name="combined">ਜੋੜਣਾ</string>
     <string name="overlay">ਓਵਰਲੇ</string>
-    <string name="system">ਸਿਸਟਮ</string>
     <!--  Touchpad  -->
     <string name="relative">ਨਾਲਦਾ</string>
     <string name="disabled">ਬੰਦ ਕਰਨਾ</string>

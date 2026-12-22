@@ -23,8 +23,8 @@ android {
         applicationId = "xtr.keymapper"
         minSdk = 25
         targetSdk = 34
-        versionCode = 26
-        versionName = "2.6.1"
+        versionCode = 27
+        versionName = "2.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -133,8 +133,35 @@ dependencies {
 
 
 abstract class GenerateInputLabels : Exec() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val scriptFile: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val inputHeader: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val inputEventCodesHeader: RegularFileProperty
+
+    @get:Internal
+    abstract val pythonExecutable: RegularFileProperty
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
+
+    override fun exec() {
+        commandLine(
+            pythonExecutable.get().asFile,
+            scriptFile.get().asFile,
+            inputHeader.get().asFile,
+            inputEventCodesHeader.get().asFile,
+            "--kotlin",
+            outputDirectory.get().asFile,
+        )
+        super.exec()
+    }
 }
 
 val inputNdk = androidComponents.sdkComponents.ndkDirectory
@@ -148,28 +175,14 @@ val generatedInput = layout.buildDirectory.dir("generated/source/inputLabels")
 
 val generateInputLabels = tasks.register<GenerateInputLabels>("generateInputLabels") {
     description = "Generate input header labels"
-    inputs.file("src/main/cpp/generate-input.h-labels.py")
-    inputs.files(inputToolchain.map { toolchain ->
-        listOf(
-            File(toolchain, "sysroot/usr/include/linux/input.h"),
-            File(toolchain, "sysroot/usr/include/linux/input-event-codes.h"),
-        )
-    })
-    outputDirectory.set(generatedInput)
-
-    doFirst {
-        val toolchain = inputToolchain.get()
-        val python = File(toolchain, "python3/bin/python3").takeIf { it.exists() }
+    scriptFile.set(layout.projectDirectory.file("src/main/cpp/generate-input.h-labels.py"))
+    inputHeader.set(layout.file(inputToolchain.map { File(it, "sysroot/usr/include/linux/input.h") }))
+    inputEventCodesHeader.set(layout.file(inputToolchain.map { File(it, "sysroot/usr/include/linux/input-event-codes.h") }))
+    pythonExecutable.set(layout.file(inputToolchain.map { toolchain ->
+        File(toolchain, "python3/bin/python3").takeIf { it.exists() }
             ?: File(toolchain, "python3/python.exe")
-        commandLine(
-            python,
-            file("src/main/cpp/generate-input.h-labels.py"),
-            File(toolchain, "sysroot/usr/include/linux/input.h"),
-            File(toolchain, "sysroot/usr/include/linux/input-event-codes.h"),
-            "--kotlin",
-            outputDirectory.get().asFile,
-        )
-    }
+    }))
+    outputDirectory.set(generatedInput)
 }
 
 androidComponents.onVariants { variant ->

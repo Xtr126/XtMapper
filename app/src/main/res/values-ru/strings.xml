@@ -65,7 +65,6 @@
     <string name="disable_auto_profile">Отключить автоматический профиль</string>
     <string name="touchpad_input">Ввод с сенсорной панели</string>
     <string name="use_shizuku">Использовать Shizuku</string>
-    <string name="pointer">Режим указателя</string>
     <string name="open_editor_as_overlay">Открыть редактор как наложение</string>
 
     <!--  Keymap editor  -->
@@ -81,10 +80,7 @@
     <string name="toggle">Переключение</string>
     <string name="hold">Удержание</string>
 
-    <!--  Pointer Mode  -->
-    <string name="combined">Комбинированный</string>
     <string name="overlay">Наложение</string>
-    <string name="system">Система</string>
 
     <!--  Touchpad  -->
     <string name="relative">Относительный</string>

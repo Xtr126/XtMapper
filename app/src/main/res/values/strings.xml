@@ -64,7 +64,6 @@
     <string name="disable_auto_profile">Disable auto profiling</string>
     <string name="touchpad_input">Touchpad Input</string>
     <string name="use_shizuku">Use Shizuku</string>
-    <string name="pointer">Pointer Mode</string>
     <string name="open_editor_as_overlay">Open editor as overlay</string>
 
     <!--  Keymap editor  -->
@@ -80,10 +79,7 @@
     <string name="toggle">Toggle</string>
     <string name="hold">Hold</string>
 
-    <!--  Pointer Mode  -->
-    <string name="combined">Combined</string>
     <string name="overlay">Overlay</string>
-    <string name="system">System</string>
 
     <!--  Touchpad  -->
     <string name="relative">Relative</string>

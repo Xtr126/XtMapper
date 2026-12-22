@@ -78,7 +78,7 @@ class ShellServiceControlsTest {
         try {
             accessibility.flags = priorAccessibilityFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             automation.serviceInfo = accessibility
-            assertTrue(settings.edit().putInt("pointer_mode", KeymapConfig.POINTER_COMBINED)
+            assertTrue(settings.edit().putInt("pointer_mode", KeymapConfig.POINTER_OVERLAY)
                 .putInt("input_mode", KeymapConfig.MODE_ROOT).commit())
             assertTrue(prefs.edit()
                 .putStringSet(defaultName, if (disabledProfile) emptySet() else setOf("ENABLED"))

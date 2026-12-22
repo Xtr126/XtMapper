@@ -1,7 +1,5 @@
 #include "evdev_common.h"
 
-#include "mouse_cursor.h"
-
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -152,8 +150,7 @@ TouchpadScanResult scanTouchpadDevices(EvdevOps ops) {
 			}
 
 			// Skip this process's own virtual devices so they are never re-grabbed.
-			if (strcmp(x_virtual_tablet, dev_name) == 0 ||
-			    strcmp(x_virtual_mouse, dev_name) == 0 ||
+			if (strcmp(x_virtual_mouse, dev_name) == 0 ||
 			    strcmp(x_virtual_touch, dev_name) == 0) {
 				printf("skipping %s\n", dev_name);
 				continue;

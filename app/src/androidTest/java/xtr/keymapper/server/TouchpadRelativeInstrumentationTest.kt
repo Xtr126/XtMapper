@@ -202,7 +202,6 @@ class TouchpadRelativeInstrumentationTest {
         instrumentation.runOnMainSync {
             val config = KeymapConfig(null).apply {
                 usePhysicalWaylandShortcuts = true
-                pointerMode = KeymapConfig.POINTER_SYSTEM
                 blockKeyboardInput = false
                 touchpadInputMode = touchpadMode
             }

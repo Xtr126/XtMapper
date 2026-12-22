@@ -7,7 +7,7 @@ import xtr.keymapper.server.event.KeyEventHandler
 import xtr.keymapper.server.event.MouseEventHandler
 
 interface IInputInterface {
-    fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int)
+    fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean
     fun injectHoverEvent(x: Float, y: Float, pointerId: Int)
 
     fun injectRightClickEvent(x: Float, y: Float, pointerId: Int, pressed: Boolean)

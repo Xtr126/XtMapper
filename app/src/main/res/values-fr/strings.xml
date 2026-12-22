@@ -59,7 +59,6 @@
     <string name="disable_auto_profile">Désactiver le profil automatique</string>
     <string name="touchpad_input">Entrée du pavé tactile</string>
     <string name="use_shizuku">Utiliser Shizuku</string>
-    <string name="pointer">Mode pointeur</string>
     <string name="open_editor_as_overlay">Ouvrir l\'éditeur comme superposition</string>
 
     <!--  Keymap editor  -->
@@ -75,10 +74,7 @@
     <string name="toggle">Basculer</string>
     <string name="hold">Maintenir</string>
 
-    <!--  Pointer Mode  -->
-    <string name="combined">Combiné</string>
     <string name="overlay">Superposition</string>
-    <string name="system">Système</string>
 
     <!--  Touchpad  -->
     <string name="relative">Relatif</string>

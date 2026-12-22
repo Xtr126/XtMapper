@@ -191,7 +191,7 @@ class MainActivityShellLaunchIdentityTest {
             assertTrue(
                 settings.edit()
                     .putInt("input_mode", KeymapConfig.MODE_ROOT)
-                    .putInt("pointer_mode", KeymapConfig.POINTER_COMBINED)
+                    .putInt("pointer_mode", KeymapConfig.POINTER_OVERLAY)
                     .putBoolean("disable_auto_profile", true)
                     .commit()
             )

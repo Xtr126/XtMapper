@@ -75,7 +75,7 @@ Narrow by where logs stop:
 
 ## 4. Known findings & regression checks
 
-- **Server cursor fallback**: When `IWindowManager.openSession` rejects the server cursor overlay (e.g. `Unknown pid=… uid=2000`), the session falls back to combined pointer mode via the `startServer()` callback and attaches the client cursor overlay on its main handler without altering the saved pointer mode. Look for `Server cursor unavailable` (server) and `Attached client cursor overlay` (app).
+- **Server cursor fallback**: On Android 15+ (`SDK_INT >= 35`) when running outside the app UID, and whenever `IWindowManager.openSession` rejects the server cursor overlay on Android 14 QPR3+ (e.g. `Unknown pid=… uid=2000`), the server skips or disables the server cursor window and delegates cursor rendering to the client via the `startServer()` callback on its main handler. Non-Wayland sessions always use the overlay cursor without opening `/dev/uinput`. Look for `Server cursor unavailable` (server) and `Attached client cursor overlay` (app).
   - Opt-in device test (install debug APK with `adb install -r` and test APK with `adb install -r -t`):
     ```bash
     adb shell am instrument -w -e shellCursorFallbackTest true \

@@ -39,7 +39,6 @@ class SettingsOverlay(
 
     internal lateinit var binding: KeymapEditorLayoutBinding
 
-    private lateinit var pointerModeMap: Map<String, Int>
     private lateinit var touchpadInputModeMap: Map<String, Int>
     private var onCardItemSelectedListener: OnCardItemSelectedListener? = null
     internal var overlayWindow = false
@@ -118,19 +117,6 @@ class SettingsOverlay(
 
         mouseAimActions()
         loadTouchpadInputSettings()
-
-        val pointerModeCodes =
-            intArrayOf(KeymapConfig.POINTER_COMBINED, KeymapConfig.POINTER_OVERLAY, KeymapConfig.POINTER_SYSTEM)
-        val pointerModeNames = context.resources.getStringArray(R.array.pointer_modes)
-        pointerModeMap =
-            pointerModeNames.indices.associate { pointerModeNames[it] to pointerModeCodes[it] }
-
-        for ((name, code) in pointerModeMap) {
-            if (code == keymapConfig.pointerMode) {
-                binding.pointerMode.setText(name)
-            }
-        }
-        binding.pointerMode.setSimpleItems(pointerModeNames)
 
         binding.toggleButtonGroup.addOnButtonCheckedListener(ON_BUTTON_CHECKED_LISTENER)
 
@@ -322,7 +308,6 @@ class SettingsOverlay(
         keymapConfig.mouseAimToggle =
             binding.mouseAimAction.text.toString() == context.resources.getString(R.string.toggle)
         keymapConfig.touchpadInputMode = touchpadInputModeMap[binding.touchpadInputMode.text.toString()]!!
-        keymapConfig.pointerMode = pointerModeMap[binding.pointerMode.text.toString()]!!
 
         keymapConfig.mouseSensitivity = binding.sliderMouse.value
         keymapConfig.scrollSpeed = binding.sliderScrollSpeed.value
