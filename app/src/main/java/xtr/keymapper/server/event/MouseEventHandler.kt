@@ -12,7 +12,9 @@ import xtr.keymapper.InputEventCodes.REL_Y
 import xtr.keymapper.log.XtLogger
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfile
+import xtr.keymapper.keymap.element.Camera
 import xtr.keymapper.keymap.element.Key
+import xtr.keymapper.keymap.element.MouseAimConfig
 import xtr.keymapper.mouse.MouseAimHandler
 import xtr.keymapper.mouse.MousePinchZoom
 import xtr.keymapper.mouse.MouseWalkHandler
@@ -23,7 +25,12 @@ import xtr.keymapper.server.RemoteService
 import xtr.keymapper.server.pid.PointerId
 import java.util.Objects
 
-class MouseEventHandler(private val mInput: IInputInterface) {
+class MouseEventHandler internal constructor(
+    private val mInput: IInputInterface,
+    private val aimHandlerFactory: (MouseAimConfig) -> MouseAimHandler,
+    private val cameraHandlerFactory: (Camera) -> MouseAimHandler,
+) {
+    constructor(mInput: IInputInterface) : this(mInput, ::MouseAimHandler, ::MouseAimHandler)
 
     /* SoufianoDev:
      * Concurrency Design – Cross-Thread Visibility
@@ -67,10 +74,12 @@ class MouseEventHandler(private val mInput: IInputInterface) {
 
     internal var canActivateAim: () -> Boolean = { true }
 
+    @Synchronized
     fun triggerMouseAim(): Boolean {
         return triggerMouseAimOrCamera(mouseAimHandler)
     }
 
+    @Synchronized
     fun triggerCamera() {
         triggerMouseAimOrCamera(mouseCameraHandler)
     }
@@ -79,6 +88,7 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         if (instance == null || (!mouseAimActive && !canActivateAim())) return false
 
         synchronized(this) {
+            val previousHandler = mouseAimOrCameraHandler
             mouseAimOrCameraHandler = instance
             mouseAimActive = !mouseAimActive
 
@@ -92,7 +102,11 @@ class MouseEventHandler(private val mInput: IInputInterface) {
                 }
                 mInput.hideCursor()
             } else {
-                instance.stop()
+                (previousHandler ?: instance).stop()
+                if (previousHandler != null && previousHandler !== instance) {
+                    instance.cancelPendingReset()
+                }
+                mouseAimOrCameraHandler = null
                 mInput.showCursor()
             }
             return true
@@ -103,17 +117,16 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         init(width, height)
     }
 
+    @Synchronized
     fun init(width: Int, height: Int) {
+        stop()
         this.width = width
         this.height = height
 
         val profile: KeymapProfile = mInput.keymapProfile
-        if (profile.mouseAimConfig != null)
-            mouseAimHandler = MouseAimHandler(profile.mouseAimConfig!!)
-        if (profile.camera != null)
-            mouseCameraHandler = MouseAimHandler(profile.camera!!)
-        if (profile.mouseWalk != null)
-            mouseWalkHandler = MouseWalkHandler(profile.mouseWalk!!)
+        mouseAimHandler = profile.mouseAimConfig?.let(aimHandlerFactory)
+        mouseCameraHandler = profile.camera?.let(cameraHandlerFactory)
+        mouseWalkHandler = profile.mouseWalk?.let(::MouseWalkHandler)
 
         this.rightClick = profile.rightClick
 
@@ -160,6 +173,7 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         mInput.moveCursorY(y1)
     }
 
+    @Synchronized
     private fun startMouseWalk() {
         if (mouseAimOrCameraHandler != null && mouseAimActive) {
             triggerMouseAimOrCamera(mouseAimOrCameraHandler)
@@ -171,6 +185,7 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         }
     }
 
+    @Synchronized
     private fun stopMouseWalk() {
         if (mouseWalkActive && mouseWalkHandler != null) {
             mouseWalkHandler!!.stop()
@@ -196,8 +211,9 @@ class MouseEventHandler(private val mInput: IInputInterface) {
     }
 
     fun handleEvent(code: Int, value: Int) {
-        if (mouseAimOrCameraHandler != null && mouseAimActive) {
-            mouseAimOrCameraHandler!!.handleEvent(code, value) { c, v -> handleMouseEvent(c, v) }
+        val activeHandler = mouseAimOrCameraHandler
+        if (activeHandler != null && mouseAimActive) {
+            activeHandler.handleEvent(code, value) { c, v -> handleMouseEvent(c, v) }
         } else {
             handleMouseEvent(code, value)
         }
@@ -282,6 +298,7 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         mInput.moveCursorX(x1)
     }
 
+    @Synchronized
     internal fun cancelWaylandActions() {
         scrollZoomHandler?.close()
         scrollZoomHandler = null
@@ -294,12 +311,37 @@ class MouseEventHandler(private val mInput: IInputInterface) {
         pinchZoom = null
     }
 
+    @Synchronized
     fun stop() {
+        scrollZoomHandler?.close()
         scrollZoomHandler = null
         pinchZoom = null
+        val activeAimOrCamera = mouseAimOrCameraHandler
+        val wasAimActive = mouseAimActive
+        mouseAimActive = false
+        mouseAimOrCameraHandler = null
+        if (wasAimActive) {
+            activeAimOrCamera?.stop()
+        }
+        if (!wasAimActive || mouseAimHandler !== activeAimOrCamera) {
+            mouseAimHandler?.cancelPendingReset()
+        }
+        if (!wasAimActive || mouseCameraHandler !== activeAimOrCamera) {
+            mouseCameraHandler?.cancelPendingReset()
+        }
+        if (!wasAimActive &&
+            activeAimOrCamera != null &&
+            activeAimOrCamera !== mouseAimHandler &&
+            activeAimOrCamera !== mouseCameraHandler
+        ) {
+            activeAimOrCamera.cancelPendingReset()
+        }
         mouseAimHandler = null
         mouseCameraHandler = null
+        stopMouseWalk()
+        mouseWalkActive = false
         mouseWalkHandler = null
+        pointer_down = false
     }
 
     companion object {

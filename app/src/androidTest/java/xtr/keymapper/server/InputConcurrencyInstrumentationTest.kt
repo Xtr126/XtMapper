@@ -7,6 +7,7 @@ import android.view.InputEvent
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.genymobile.scrcpy.PointersState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +26,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class InputConcurrencyInstrumentationTest {
@@ -34,6 +36,8 @@ class InputConcurrencyInstrumentationTest {
         val actionMasked: Int,
         val actionIndex: Int,
         val pointerIds: List<Int>,
+        val actionX: Float = 0f,
+        val actionY: Float = 0f,
     )
 
     class MotionRecorder {
@@ -43,6 +47,13 @@ class InputConcurrencyInstrumentationTest {
         fun inject(event: InputEvent, mode: Int) {
             val motion = event as MotionEvent
             val ids = (0 until motion.pointerCount).map { idx -> motion.getPointerId(idx) }
+            val actionIdx = if (motion.pointerCount > 0) {
+                motion.actionIndex.coerceIn(0, motion.pointerCount - 1)
+            } else {
+                0
+            }
+            val x = if (motion.pointerCount > 0) motion.getX(actionIdx) else 0f
+            val y = if (motion.pointerCount > 0) motion.getY(actionIdx) else 0f
             synchronized(events) {
                 events.add(
                     MotionSnapshot(
@@ -50,6 +61,8 @@ class InputConcurrencyInstrumentationTest {
                         actionMasked = motion.actionMasked,
                         actionIndex = motion.actionIndex,
                         pointerIds = ids,
+                        actionX = x,
+                        actionY = y,
                     )
                 )
             }
@@ -319,6 +332,136 @@ class InputConcurrencyInstrumentationTest {
                 try {
                     overlayService?.stop()
                     hostCursorService?.stop()
+                } finally {
+                    Input.inputManager = previousManager
+                    Input.injectInputEventMethod = previousMethod
+                }
+            }
+        }
+    }
+
+    @Test
+    fun reloadKeymapStopsRetiredAimRetriesAndAllowsNewAimHandlerToRetry() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val recorder = MotionRecorder()
+        val previousManager = Input.inputManager
+        val previousMethod = Input.injectInputEventMethod
+
+        class ReloadableCallback(
+            @Volatile var profile: KeymapProfile,
+            @Volatile var config: KeymapConfig,
+        ) : IRemoteServiceCallback.Stub() {
+            override fun launchEditor() {}
+            override fun alertMouseAimActivated() {}
+            override fun requestKeymapProfile(): KeymapProfile = profile
+            override fun requestKeymapConfig(): KeymapConfig = config
+            override fun switchProfiles() {}
+            override fun enablePointer() {}
+            override fun disablePointer() {}
+            override fun setCursorX(x: Int) {}
+            override fun setCursorY(y: Int) {}
+            override fun alertKeyboardBlocked(blocked: Boolean) {}
+            override fun onWaydroidCaptureFocusLost() {}
+            override fun onWaydroidCaptureDisconnected() {}
+        }
+
+        fun hasDownAt(targetX: Float, targetY: Float): Boolean = synchronized(recorder.events) {
+            recorder.events.any {
+                (it.actionMasked == MotionEvent.ACTION_DOWN || it.actionMasked == MotionEvent.ACTION_POINTER_DOWN) &&
+                    abs(it.actionX - targetX) < 1f && abs(it.actionY - targetY) < 1f
+            }
+        }
+
+        fun awaitMainLooper(delayMs: Long) {
+            val latch = CountDownLatch(1)
+            Handler(Looper.getMainLooper()).postDelayed({ latch.countDown() }, delayMs)
+            assertTrue(latch.await(5, TimeUnit.SECONDS))
+        }
+
+        val profile1 = KeymapProfile().apply {
+            mouseAimConfig = MouseAimConfig(100f, 100f, 50f, 50f, 40f, 40f, true, 1f, 1f, false)
+        }
+        val config = KeymapConfig(null).apply {
+            inputMode = KeymapConfig.MODE_SHIZUKU
+            usePhysicalWaylandShortcuts = false
+            swipeDelayMs = 2
+        }
+        val callback = ReloadableCallback(profile1, config)
+        var service: InputService? = null
+
+        try {
+            instrumentation.runOnMainSync {
+                Input.inputManager = recorder
+                Input.injectInputEventMethod =
+                    MotionRecorder::class.java.getMethod("inject", InputEvent::class.java, Int::class.javaPrimitiveType)
+                service = InputService(
+                    profile = profile1,
+                    keymapConfig = config,
+                    mCallback = callback,
+                    screenWidth = 1000,
+                    screenHeight = 1000,
+                    cursorView = null,
+                    isWaylandClient = false,
+                    displayId = Display.DEFAULT_DISPLAY,
+                    touchpadSessions = TouchpadSessionRegistry(RealTouchpadNativeOps),
+                )
+                val svc = checkNotNull(service)
+                for (i in 0 until PointersState.MAX_POINTERS) {
+                    assertTrue(svc.injectEvent(10f + i, 10f, InputService.DOWN, 100 + i))
+                }
+                assertTrue(svc.mouseEventHandler.triggerMouseAim())
+            }
+
+            // Let handler 1's reset DOWN execute, get rejected, and enter its 10ms retry loop.
+            awaitMainLooper(30)
+            assertFalse("Profile 1 aim DOWN should be rejected while all pointer slots are full", hasDownAt(100f, 100f))
+
+            val profile2 = KeymapProfile().apply {
+                mouseAimConfig = MouseAimConfig(600f, 600f, 50f, 50f, 40f, 40f, true, 1f, 1f, false)
+            }
+            callback.profile = profile2
+            instrumentation.runOnMainSync {
+                val svc = checkNotNull(service)
+                svc.reloadKeymap()
+                assertFalse(svc.mouseEventHandler.mouseAimActive)
+                for (i in 0 until PointersState.MAX_POINTERS) {
+                    svc.injectEvent(10f + i, 10f, InputService.UP, 100 + i)
+                }
+            }
+
+            awaitMainLooper(50)
+            assertFalse("Retired Profile 1 aim handler must not retry after reloadKeymap()", hasDownAt(100f, 100f))
+
+            instrumentation.runOnMainSync {
+                val svc = checkNotNull(service)
+                for (i in 0 until PointersState.MAX_POINTERS) {
+                    assertTrue(svc.injectEvent(10f + i, 10f, InputService.DOWN, 100 + i))
+                }
+                assertTrue(svc.mouseEventHandler.triggerMouseAim())
+            }
+
+            awaitMainLooper(30)
+            assertFalse("Profile 2 aim DOWN should remain blocked while all pointer slots are full", hasDownAt(600f, 600f))
+
+            instrumentation.runOnMainSync {
+                checkNotNull(service).injectEvent(10f, 10f, InputService.UP, 100)
+            }
+
+            val deadlineMs = System.currentTimeMillis() + 1_000L
+            while (!hasDownAt(600f, 600f) && System.currentTimeMillis() < deadlineMs) {
+                Thread.sleep(10)
+            }
+            assertTrue("Active Profile 2 aim handler should retry and acquire the freed slot", hasDownAt(600f, 600f))
+            assertFalse("Retired Profile 1 aim handler must never fire after Profile 2 activates", hasDownAt(100f, 100f))
+        } finally {
+            instrumentation.runOnMainSync {
+                try {
+                    service?.let { svc ->
+                        for (i in 0 until PointersState.MAX_POINTERS) {
+                            svc.injectEvent(10f + i, 10f, InputService.UP, 100 + i)
+                        }
+                        svc.stop()
+                    }
                 } finally {
                     Input.inputManager = previousManager
                     Input.injectInputEventMethod = previousMethod

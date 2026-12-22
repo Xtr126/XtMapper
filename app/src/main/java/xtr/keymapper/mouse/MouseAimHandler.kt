@@ -39,12 +39,20 @@ class MouseAimHandler internal constructor(
 
     constructor(config: MouseAimConfig) : this(config, null, null)
 
-    constructor(camera: Camera) : this(
+    internal constructor(
+        camera: Camera,
+        scheduleDelayed: ((delayMs: Long, action: Runnable) -> Unit)?,
+        cancelScheduled: (() -> Unit)?,
+    ) : this(
         MouseAimConfig(
             camera.x, camera.y, 0F, 0F, 0F, 0F, true,
             camera.xSensitivity, camera.ySensitivity, false
-        )
+        ),
+        scheduleDelayed,
+        cancelScheduled,
     )
+
+    constructor(camera: Camera) : this(camera, null, null)
 
     fun setInterface(input: IInputInterface) {
         service = input
