@@ -26,6 +26,7 @@ class MouseAimHandlerTest {
 
     private class FakeInputInterface(
         override val keymapConfig: KeymapConfig = KeymapConfig(null).apply { swipeDelayMs = 10 },
+        private val onInjectEvent: ((x: Float, y: Float, action: Int, pointerId: Int) -> Boolean)? = null,
     ) : IInputInterface {
         val injected = CopyOnWriteArrayList<InjectedTouch>()
 
@@ -37,7 +38,7 @@ class MouseAimHandlerTest {
 
         override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean {
             injected.add(InjectedTouch(x, y, action, pointerId))
-            return true
+            return onInjectEvent?.invoke(x, y, action, pointerId) ?: true
         }
 
         override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {}
@@ -138,6 +139,93 @@ class MouseAimHandlerTest {
         val countAfterCancel = fakeInput.injected.size
         staleRunnable2.run()
         assertEquals(countAfterCancel, fakeInput.injected.size)
+    }
+
+    @Test
+    fun staleResetCallbackFromEarlierActivationIsIgnoredAfterRestart() {
+        val scheduled = mutableListOf<Runnable>()
+        val config = MouseAimConfig(500f, 500f, 100f, 100f, 50f, 50f, true, 1f, 1f, false)
+        val handler = MouseAimHandler(
+            config = config,
+            scheduleDelayed = { _, action -> scheduled.add(action) },
+            cancelScheduled = {},
+        )
+        val fakeInput = FakeInputInterface()
+        handler.setInterface(fakeInput)
+        handler.setDimensions(1000, 1000)
+
+        handler.resetPointer()
+        val staleRunnable = scheduled.single()
+
+        handler.stop()
+
+        handler.resetPointer()
+        val currentRunnable = scheduled.last()
+        val countBeforeStale = fakeInput.injected.size
+
+        // Even though active == true again, staleRunnable must be rejected by resetGeneration
+        staleRunnable.run()
+        assertEquals(countBeforeStale, fakeInput.injected.size)
+
+        handler.handleEvent(REL_X, 10) { _, _ -> }
+        assertEquals(countBeforeStale, fakeInput.injected.size)
+
+        currentRunnable.run()
+        val down = fakeInput.injected.last()
+        assertEquals(InputService.DOWN, down.action)
+        assertEquals(500f, down.x)
+        assertEquals(500f, down.y)
+
+        handler.handleEvent(REL_X, 10) { _, _ -> }
+        assertEquals(InputService.MOVE, fakeInput.injected.last().action)
+    }
+
+    @Test
+    fun rejectedResetDownKeepsMovementSuppressedAndRetriesUntilAdmitted() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val config = MouseAimConfig(500f, 500f, 100f, 100f, 50f, 50f, true, 1f, 1f, false)
+        val handler = MouseAimHandler(
+            config = config,
+            scheduleDelayed = { delayMs, action -> scheduled.add(delayMs to action) },
+            cancelScheduled = {},
+        )
+        var rejectedFirstDown = false
+        val fakeInput = FakeInputInterface(
+            onInjectEvent = { _, _, action, _ ->
+                if (action == InputService.DOWN && !rejectedFirstDown) {
+                    rejectedFirstDown = true
+                    false
+                } else {
+                    true
+                }
+            }
+        )
+        handler.setInterface(fakeInput)
+        handler.setDimensions(1000, 1000)
+
+        handler.resetPointer()
+        val initialRunnable = scheduled.removeAt(0).second
+        initialRunnable.run()
+
+        assertEquals(listOf(InputService.UP, InputService.DOWN), fakeInput.injected.map { it.action })
+        assertEquals(1, scheduled.size)
+        assertEquals(10L, scheduled[0].first)
+
+        // Movement must remain suppressed while retrying the rejected DOWN
+        handler.handleEvent(REL_X, 15) { _, _ -> }
+        handler.handleEvent(REL_Y, 10) { _, _ -> }
+        assertEquals(2, fakeInput.injected.size)
+
+        val retryRunnable = scheduled.removeAt(0).second
+        retryRunnable.run()
+        assertEquals(InputService.DOWN, fakeInput.injected.last().action)
+        assertTrue(scheduled.isEmpty())
+
+        handler.handleEvent(REL_X, 10) { _, _ -> }
+        val move = fakeInput.injected.last()
+        assertEquals(InputService.MOVE, move.action)
+        assertEquals(510f, move.x)
+        assertEquals(500f, move.y)
     }
 
     @Test

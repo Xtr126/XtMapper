@@ -21,7 +21,26 @@ import xtr.keymapper.log.XtLogger
 import xtr.keymapper.server.event.KeyEventHandler
 import xtr.keymapper.server.event.MouseEventHandler
 
-class InputService @Throws(RemoteException::class) constructor(
+internal interface MouseCursorNativeOps {
+    fun init(service: InputService, width: Int, height: Int): Int
+    fun setX(service: InputService, x: Int)
+    fun setY(service: InputService, y: Int)
+}
+
+internal object RealMouseCursorNativeOps : MouseCursorNativeOps {
+    override fun init(service: InputService, width: Int, height: Int): Int =
+        service.initNativeMouseCursor(width, height)
+
+    override fun setX(service: InputService, x: Int) {
+        service.cursorSetX(x)
+    }
+
+    override fun setY(service: InputService, y: Int) {
+        service.cursorSetY(y)
+    }
+}
+
+class InputService internal constructor(
     profile: KeymapProfile,
     keymapConfig: KeymapConfig,
     private val mCallback: IRemoteServiceCallback,
@@ -30,8 +49,33 @@ class InputService @Throws(RemoteException::class) constructor(
     private val cursorView: View?,
     private val isWaylandClient: Boolean,
     displayId: Int,
-    private val touchpadSessions: TouchpadSessionRegistry<InputService>
+    private val touchpadSessions: TouchpadSessionRegistry<InputService>,
+    private val mouseCursorOps: MouseCursorNativeOps,
 ) : IInputInterface {
+
+    @Throws(RemoteException::class)
+    constructor(
+        profile: KeymapProfile,
+        keymapConfig: KeymapConfig,
+        mCallback: IRemoteServiceCallback,
+        screenWidth: Int,
+        screenHeight: Int,
+        cursorView: View?,
+        isWaylandClient: Boolean,
+        displayId: Int,
+        touchpadSessions: TouchpadSessionRegistry<InputService>,
+    ) : this(
+        profile,
+        keymapConfig,
+        mCallback,
+        screenWidth,
+        screenHeight,
+        cursorView,
+        isWaylandClient,
+        displayId,
+        touchpadSessions,
+        RealMouseCursorNativeOps,
+    )
 
     override var keymapConfig: KeymapConfig = keymapConfig
     override var keymapProfile: KeymapProfile = profile
@@ -68,10 +112,10 @@ class InputService @Throws(RemoteException::class) constructor(
             XtLogger.info(RemoteService.TAG, message)
         }
         if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
-            initMouseCursor(screenWidth, screenHeight)
+            mouseCursorOps.init(this, screenWidth, screenHeight)
             // Reduce visibility of system pointer
-            cursorSetX(0)
-            cursorSetY(0)
+            mouseCursorOps.setX(this, 0)
+            mouseCursorOps.setY(this, 0)
         }
         if (CursorOverlayPolicy.usesOverlayCursor(currentPointerMode, usesHostCursor)) {
             showCursor()
@@ -176,7 +220,7 @@ class InputService @Throws(RemoteException::class) constructor(
         }
         if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
             // To avoid conflict with touch input when moving virtual pointer
-            if (input.noPointersDown()) cursorSetX(x)
+            if (input.noPointersDown()) mouseCursorOps.setX(this, x)
         }
     }
 
@@ -194,7 +238,7 @@ class InputService @Throws(RemoteException::class) constructor(
         }
         if (CursorOverlayPolicy.usesUinputCursor(currentPointerMode, usesHostCursor)) {
             // To avoid conflict with touch input when moving virtual pointer
-            if (input.noPointersDown()) cursorSetY(y)
+            if (input.noPointersDown()) mouseCursorOps.setY(this, y)
         }
     }
 
@@ -334,6 +378,8 @@ class InputService @Throws(RemoteException::class) constructor(
     private external fun initMouseCursor(width: Int, height: Int): Int
     external fun destroyUinputDev()
 
+    internal fun initNativeMouseCursor(width: Int, height: Int): Int = initMouseCursor(width, height)
+
     external fun setMouseLock(lock: Boolean)
 
     // keyboard_grab.cpp
@@ -454,14 +500,6 @@ class InputService @Throws(RemoteException::class) constructor(
     }
 
     companion object {
-        init {
-            try {
-                System.loadLibrary("c++_shared")
-                System.loadLibrary("mouse_cursor")
-            } catch (_: UnsatisfiedLinkError) {
-            }
-        }
-
         const val UP = 0
         const val DOWN = 1
         const val MOVE = 2

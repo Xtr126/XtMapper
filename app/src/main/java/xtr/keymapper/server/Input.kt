@@ -90,7 +90,10 @@ class Input internal constructor(
     internal fun cancelTouches() {
         synchronized(touchLock) {
             val count = pointersState.update(pointerProperties, pointerCoords)
-            if (count == 0) return
+            if (count == 0) {
+                pressedMouseButtons = 0
+                return
+            }
             val source = if (pointerProperties[0]?.toolType == MotionEvent.TOOL_TYPE_MOUSE) {
                 InputDevice.SOURCE_MOUSE
             } else {
@@ -109,6 +112,7 @@ class Input internal constructor(
                 )
             } finally {
                 pointersState.clear()
+                pressedMouseButtons = 0
             }
         }
     }

@@ -4,6 +4,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import xtr.keymapper.server.event.MouseEventHandler
@@ -191,6 +192,95 @@ class InputConcurrencyTest {
         assertEquals(MotionEvent.ACTION_UP, mouseReleaseEvent.action)
         assertEquals(MotionEvent.TOOL_TYPE_MOUSE, mouseReleaseEvent.pointers.single().toolType)
         assertEquals(InputDevice.SOURCE_MOUSE, mouseReleaseEvent.source)
+    }
+
+    @Test
+    fun cancelTouchesClearsPressedMouseButtons() {
+        val events = mutableListOf<DispatchedEvent>()
+        val input = createTestInput(events)
+        val mousePid = MouseEventHandler.pointerId.toLong()
+
+        input.injectMouseClick(mousePid, 50f, 60f, pressed = true, MotionEvent.BUTTON_SECONDARY)
+        input.injectMouseClick(mousePid, 50f, 60f, pressed = true, MotionEvent.BUTTON_TERTIARY)
+        input.cancelTouches()
+        assertTrue(input.noPointersDown())
+
+        val afterCancelIndex = events.size
+        input.injectMouseClick(mousePid, 70f, 80f, pressed = true, MotionEvent.BUTTON_SECONDARY)
+        input.injectMouseClick(mousePid, 70f, 80f, pressed = false, MotionEvent.BUTTON_SECONDARY)
+
+        val afterCancel = events.subList(afterCancelIndex, events.size)
+        assertEquals(
+            listOf(
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_BUTTON_PRESS,
+                MotionEvent.ACTION_BUTTON_RELEASE,
+                MotionEvent.ACTION_UP,
+            ),
+            afterCancel.map { it.action }
+        )
+        assertEquals(MotionEvent.BUTTON_SECONDARY, afterCancel[0].buttonState)
+        assertNull(afterCancel[0].actionButton)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, afterCancel[1].buttonState)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, afterCancel[1].actionButton)
+        assertEquals(0, afterCancel[2].buttonState)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, afterCancel[2].actionButton)
+        assertEquals(0, afterCancel[3].buttonState)
+        assertNull(afterCancel[3].actionButton)
+        assertTrue(input.noPointersDown())
+        assertValidMotionStream(events)
+    }
+
+    @Test
+    fun partialMouseButtonReleasePreservesActionButtonAndKeepsPointerOpen() {
+        val events = mutableListOf<DispatchedEvent>()
+        val input = createTestInput(events)
+        val mousePid = MouseEventHandler.pointerId.toLong()
+
+        // Step 1: Press right button
+        input.injectMouseClick(mousePid, 50f, 60f, pressed = true, MotionEvent.BUTTON_SECONDARY)
+        assertEquals(2, events.size)
+        assertEquals(MotionEvent.ACTION_DOWN, events[0].action)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, events[0].buttonState)
+        assertNull(events[0].actionButton)
+        assertEquals(MotionEvent.ACTION_BUTTON_PRESS, events[1].action)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, events[1].buttonState)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, events[1].actionButton)
+
+        // Step 2: Press middle button while right is held
+        val step2Start = events.size
+        input.injectMouseClick(mousePid, 50f, 60f, pressed = true, MotionEvent.BUTTON_TERTIARY)
+        val step2Events = events.subList(step2Start, events.size)
+        assertEquals(1, step2Events.size)
+        assertEquals(MotionEvent.ACTION_BUTTON_PRESS, step2Events[0].action)
+        assertEquals(MotionEvent.BUTTON_SECONDARY or MotionEvent.BUTTON_TERTIARY, step2Events[0].buttonState)
+        assertEquals(MotionEvent.BUTTON_TERTIARY, step2Events[0].actionButton)
+
+        // Step 3: Release right button while middle remains held (partial release)
+        val step3Start = events.size
+        input.injectMouseClick(mousePid, 50f, 60f, pressed = false, MotionEvent.BUTTON_SECONDARY)
+        val step3Events = events.subList(step3Start, events.size)
+        assertEquals(1, step3Events.size)
+        assertEquals(MotionEvent.ACTION_BUTTON_RELEASE, step3Events[0].action)
+        assertEquals(MotionEvent.BUTTON_SECONDARY, step3Events[0].actionButton)
+        assertEquals(MotionEvent.BUTTON_TERTIARY, step3Events[0].buttonState)
+        assertFalse(input.noPointersDown())
+
+        // Step 4: Release middle button (final release)
+        val step4Start = events.size
+        input.injectMouseClick(mousePid, 50f, 60f, pressed = false, MotionEvent.BUTTON_TERTIARY)
+        val step4Events = events.subList(step4Start, events.size)
+        assertEquals(
+            listOf(MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.ACTION_UP),
+            step4Events.map { it.action }
+        )
+        assertEquals(MotionEvent.BUTTON_TERTIARY, step4Events[0].actionButton)
+        assertEquals(0, step4Events[0].buttonState)
+        assertEquals(0, step4Events[1].buttonState)
+        assertNull(step4Events[1].actionButton)
+        assertTrue(input.noPointersDown())
+
+        assertValidMotionStream(events)
     }
 
     @Test

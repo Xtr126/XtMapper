@@ -216,10 +216,32 @@ class InputConcurrencyInstrumentationTest {
         }
     }
 
+    private class RecordingMouseCursorNativeOps : MouseCursorNativeOps {
+        val initCalls = mutableListOf<Pair<Int, Int>>()
+        val setXCalls = mutableListOf<Int>()
+        val setYCalls = mutableListOf<Int>()
+
+        override fun init(service: InputService, width: Int, height: Int): Int {
+            initCalls.add(width to height)
+            return 1
+        }
+
+        override fun setX(service: InputService, x: Int) {
+            setXCalls.add(x)
+        }
+
+        override fun setY(service: InputService, y: Int) {
+            setYCalls.add(y)
+        }
+    }
+
     @Test
     fun overlayModeUsesClientCursorWithoutDowngradingWhileSystemModeSkipsClientCursorCallbacks() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val recorder = MotionRecorder()
+        val overlayRecorder = MotionRecorder()
+        val systemRecorder = MotionRecorder()
+        val overlayCursorOps = RecordingMouseCursorNativeOps()
+        val systemCursorOps = RecordingMouseCursorNativeOps()
         val previousManager = Input.inputManager
         val previousMethod = Input.injectInputEventMethod
 
@@ -250,10 +272,10 @@ class InputConcurrencyInstrumentationTest {
 
         try {
             instrumentation.runOnMainSync {
-                Input.inputManager = recorder
                 Input.injectInputEventMethod =
                     MotionRecorder::class.java.getMethod("inject", InputEvent::class.java, Int::class.javaPrimitiveType)
 
+                Input.inputManager = overlayRecorder
                 val overlayConfig = KeymapConfig(null).apply {
                     inputMode = KeymapConfig.MODE_SHIZUKU
                     pointerMode = KeymapConfig.POINTER_OVERLAY
@@ -268,6 +290,7 @@ class InputConcurrencyInstrumentationTest {
                     isWaylandClient = false,
                     displayId = Display.DEFAULT_DISPLAY,
                     touchpadSessions = TouchpadSessionRegistry(RealTouchpadNativeOps),
+                    mouseCursorOps = overlayCursorOps,
                 ).also { svc ->
                     svc.moveCursorX(120)
                     svc.moveCursorY(240)
@@ -275,6 +298,18 @@ class InputConcurrencyInstrumentationTest {
                     svc.hideCursor()
                 }
 
+                assertEquals(1, overlayCallback.enableCount.get())
+                assertEquals(1, overlayCallback.setXCount.get())
+                assertEquals(1, overlayCallback.setYCount.get())
+                assertEquals(1, overlayCallback.disableCount.get())
+                assertEquals(1, synchronized(overlayRecorder.events) {
+                    overlayRecorder.events.count { it.actionMasked == MotionEvent.ACTION_HOVER_MOVE }
+                })
+                assertTrue(overlayCursorOps.initCalls.isEmpty())
+                assertTrue(overlayCursorOps.setXCalls.isEmpty())
+                assertTrue(overlayCursorOps.setYCalls.isEmpty())
+
+                Input.inputManager = systemRecorder
                 val systemConfig = KeymapConfig(null).apply {
                     inputMode = KeymapConfig.MODE_SHIZUKU
                     pointerMode = KeymapConfig.POINTER_SYSTEM
@@ -289,29 +324,25 @@ class InputConcurrencyInstrumentationTest {
                     isWaylandClient = false,
                     displayId = Display.DEFAULT_DISPLAY,
                     touchpadSessions = TouchpadSessionRegistry(RealTouchpadNativeOps),
+                    mouseCursorOps = systemCursorOps,
                 ).also { svc ->
                     svc.moveCursorX(120)
                     svc.moveCursorY(240)
                     svc.injectHoverEvent(120f, 240f, 36)
                     svc.hideCursor()
                 }
+
+                assertEquals(0, systemCallback.enableCount.get())
+                assertEquals(0, systemCallback.setXCount.get())
+                assertEquals(0, systemCallback.setYCount.get())
+                assertEquals(0, systemCallback.disableCount.get())
+                assertEquals(0, synchronized(systemRecorder.events) {
+                    systemRecorder.events.count { it.actionMasked == MotionEvent.ACTION_HOVER_MOVE }
+                })
+                assertEquals(listOf(800 to 600), systemCursorOps.initCalls)
+                assertEquals(listOf(0, 120), systemCursorOps.setXCalls)
+                assertEquals(listOf(0, 240), systemCursorOps.setYCalls)
             }
-
-            assertEquals(1, overlayCallback.enableCount.get())
-            assertEquals(1, overlayCallback.setXCount.get())
-            assertEquals(1, overlayCallback.setYCount.get())
-            assertEquals(1, overlayCallback.disableCount.get())
-
-            // POINTER_OVERLAY stayed in overlay mode so hover injection fired
-            assertEquals(1, synchronized(recorder.events) {
-                recorder.events.count { it.actionMasked == MotionEvent.ACTION_HOVER_MOVE }
-            })
-
-            // POINTER_SYSTEM skips client overlay callbacks completely
-            assertEquals(0, systemCallback.enableCount.get())
-            assertEquals(0, systemCallback.setXCount.get())
-            assertEquals(0, systemCallback.setYCount.get())
-            assertEquals(0, systemCallback.disableCount.get())
         } finally {
             instrumentation.runOnMainSync {
                 try {
@@ -342,8 +373,13 @@ class InputConcurrencyInstrumentationTest {
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     assertTrue(activeIds.isNotEmpty())
+                    assertTrue(
+                        "Invalid actionIndex=${event.actionIndex} for count=${event.pointerIds.size} at #$idx",
+                        event.actionIndex in event.pointerIds.indices
+                    )
                     val newId = event.pointerIds[event.actionIndex]
                     assertFalse("Duplicate pointer ID $newId at #$idx", newId in activeIds)
+                    assertEquals(activeIds + newId, event.pointerIds.toSet())
                     activeIds.add(newId)
                 }
                 MotionEvent.ACTION_MOVE -> {
