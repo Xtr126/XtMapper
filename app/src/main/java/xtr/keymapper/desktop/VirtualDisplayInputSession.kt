@@ -112,7 +112,6 @@ class VirtualDisplayInputSession(
 
     private var viewportWidth = initialWidth.coerceAtLeast(1)
     private var viewportHeight = initialHeight.coerceAtLeast(1)
-    private var currentPointerMode = KeymapConfig.POINTER_OVERLAY
     // The host virtual desktop window already displays the system pointer, so avoid drawing a duplicate overlay cursor.
     private val usesHostCursor: Boolean = true
 
@@ -195,11 +194,6 @@ class VirtualDisplayInputSession(
 
     private fun loadAndInitializeHandlers(requestedPaused: Boolean = isPaused) {
         keymapConfig = KeymapConfig(context)
-        currentPointerMode = if (keymapConfig.pointerMode == KeymapConfig.POINTER_SYSTEM) {
-            KeymapConfig.POINTER_SYSTEM
-        } else {
-            keymapConfig.pointerMode
-        }
         keymapProfile = KeymapProfiles(context).getProfile(profileName, true).also {
             it.scale(viewportWidth.toFloat(), viewportHeight.toFloat(), allowSystemInsetTolerance = false)
         }
@@ -273,7 +267,7 @@ class VirtualDisplayInputSession(
 
     override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {
         if (stopped) return
-        if (injector.noPointersDown() && currentPointerMode != KeymapConfig.POINTER_SYSTEM) {
+        if (injector.noPointersDown()) {
             injector.injectTouch(MotionEvent.ACTION_HOVER_MOVE, pointerId, 1.0f, x, y)
         }
     }
@@ -647,7 +641,7 @@ class VirtualDisplayInputSession(
 
     private fun shouldShowVirtualCursor(): Boolean =
         !stopped && !isPaused && !keymapProfile.disabled &&
-            !usesHostCursor && currentPointerMode != KeymapConfig.POINTER_SYSTEM &&
+            !usesHostCursor &&
             !mouseEventHandler.mouseAimActive
 
     private fun clampX(x: Float): Int = x.roundToInt().coerceIn(0, viewportWidth)
