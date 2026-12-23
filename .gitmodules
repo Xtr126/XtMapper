@@ -1,9 +1,9 @@
 [submodule "app/src/main/cpp/third-party/wayland"]
 	path = app/src/main/cpp/third-party/wayland
-	url = https://gitlab.freedesktop.org/wayland/wayland.git
+	url = https://github.com/XtMapper-dev/wayland.git
 [submodule "app/src/main/cpp/third-party/libffi"]
 	path = app/src/main/cpp/third-party/libffi
-	url = https://github.com/libffi/libffi.git
+	url = https://github.com/XtMapper-dev/libffi.git
 [submodule "app/src/main/cpp/third-party/wayland-protocols"]
 	path = app/src/main/cpp/third-party/wayland-protocols
-	url = https://gitlab.freedesktop.org/wayland/wayland-protocols.git
+	url = https://github.com/XtMapper-dev/wayland-protocols.git
