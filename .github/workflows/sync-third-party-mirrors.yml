@@ -1,0 +1,376 @@
+name: Sync third-party mirrors
+
+on:
+  schedule:
+    # 1st of every month at 06:00 UTC
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-third-party-mirrors
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync mirrors and open monthly update PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+          submodules: false
+
+      - name: Sync upstream repositories to XtMapper-dev mirrors
+        env:
+          MIRROR_SYNC_TOKEN: ${{ secrets.MIRROR_SYNC_TOKEN }}
+        run: |
+          set -uo pipefail
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          {
+            echo "### Mirror sync"
+            echo ""
+            echo "| Repository | Upstream | Mirror | Status |"
+            echo "| --- | --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          sync_repo() {
+            local name="$1"
+            local upstream="$2"
+            local mirror_public="https://github.com/XtMapper-dev/${name}.git"
+            local bare_dir="${TMP_DIR}/${name}.git"
+            local fetched=0
+
+            echo "::group::Sync ${name}"
+            for attempt in 1 2 3; do
+              rm -rf "$bare_dir"
+              if git clone --bare --quiet "$upstream" "$bare_dir"; then
+                fetched=1
+                break
+              fi
+              echo "Attempt ${attempt}/3 failed to fetch ${upstream}"
+              sleep $((attempt * 5))
+            done
+
+            if [ "$fetched" -ne 1 ]; then
+              echo "::warning::Failed to fetch ${name} from ${upstream} (possible transient upstream outage). Skipping mirror push."
+              echo "| \`${name}\` | ${upstream} | ${mirror_public} | fetch failed (skipped) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::endgroup::"
+              return 0
+            fi
+
+            if [ -z "${MIRROR_SYNC_TOKEN:-}" ]; then
+              echo "::notice::MIRROR_SYNC_TOKEN is not configured; skipped pushing ${name} to ${mirror_public}."
+              echo "| \`${name}\` | ${upstream} | ${mirror_public} | fetched (no \`MIRROR_SYNC_TOKEN\`) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::endgroup::"
+              return 0
+            fi
+
+            local push_url="https://x-access-token:${MIRROR_SYNC_TOKEN}@github.com/XtMapper-dev/${name}.git"
+            if git -C "$bare_dir" push --force "$push_url" 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'; then
+              echo "Successfully synced ${name} to ${mirror_public}."
+              echo "| \`${name}\` | ${upstream} | ${mirror_public} | synced |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Failed to push ${name} to ${mirror_public}."
+              echo "| \`${name}\` | ${upstream} | ${mirror_public} | push failed |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::endgroup::"
+          }
+
+          sync_repo "wayland" "https://gitlab.freedesktop.org/wayland/wayland.git"
+          sync_repo "wayland-protocols" "https://gitlab.freedesktop.org/wayland/wayland-protocols.git"
+          sync_repo "libffi" "https://github.com/libffi/libffi.git"
+
+      - name: Check for newer stable releases and create/update PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          import time
+
+          BASE_BRANCH = "dev"
+          UPDATE_BRANCH = "chore/update-third-party-submodules"
+
+          SUBMODULES = [
+              {
+                  "name": "wayland",
+                  "path": "app/src/main/cpp/third-party/wayland",
+                  "upstream": "https://gitlab.freedesktop.org/wayland/wayland.git",
+                  "mirror": "https://github.com/XtMapper-dev/wayland.git",
+                  "skip_ge_90": True,
+              },
+              {
+                  "name": "wayland-protocols",
+                  "path": "app/src/main/cpp/third-party/wayland-protocols",
+                  "upstream": "https://gitlab.freedesktop.org/wayland/wayland-protocols.git",
+                  "mirror": "https://github.com/XtMapper-dev/wayland-protocols.git",
+                  "skip_ge_90": True,
+              },
+              {
+                  "name": "libffi",
+                  "path": "app/src/main/cpp/third-party/libffi",
+                  "upstream": "https://github.com/libffi/libffi.git",
+                  "mirror": "https://github.com/XtMapper-dev/libffi.git",
+                  "skip_ge_90": False,
+              },
+          ]
+
+          PRERELEASE_RE = re.compile(r"(rc|alpha|beta|pre|dev|snapshot)", re.IGNORECASE)
+          VERSION_TAG_RE = re.compile(r"^v?(\d+(?:\.\d+)+)$")
+
+          def run(cmd, check=True):
+              return subprocess.run(cmd, text=True, capture_output=True, check=check)
+
+          def get_pinned_sha(path):
+              res = run(["git", "ls-tree", f"origin/{BASE_BRANCH}", path])
+              parts = res.stdout.strip().split()
+              if len(parts) < 3:
+                  raise RuntimeError(f"Could not find gitlink for {path} on origin/{BASE_BRANCH}")
+              return parts[2]
+
+          def ls_remote_tags(url):
+              last_err = ""
+              for attempt in range(1, 4):
+                  res = run(["git", "ls-remote", "--tags", url], check=False)
+                  if res.returncode == 0:
+                      return res.stdout
+                  last_err = res.stderr.strip()
+                  time.sleep(attempt * 5)
+              raise RuntimeError(f"git ls-remote failed for {url}: {last_err}")
+
+          def parse_tags(output, skip_ge_90):
+              direct = {}
+              peeled = {}
+              for line in output.splitlines():
+                  if not line.strip():
+                      continue
+                  sha, ref = line.split("\t", 1)
+                  if not ref.startswith("refs/tags/"):
+                      continue
+                  tag = ref[len("refs/tags/"):]
+                  if tag.endswith("^{}"):
+                      peeled[tag[:-3]] = sha
+                  else:
+                      direct[tag] = sha
+
+              resolved = {}
+              for tag, sha in direct.items():
+                  resolved[tag] = peeled.get(tag, sha)
+
+              stable = []
+              for tag, sha in resolved.items():
+                  if PRERELEASE_RE.search(tag):
+                      continue
+                  m = VERSION_TAG_RE.match(tag)
+                  if not m:
+                      continue
+                  ver = tuple(int(p) for p in m.group(1).split("."))
+                  if skip_ge_90 and any(p >= 90 for p in ver):
+                      continue
+                  stable.append((ver, tag, sha))
+
+              stable.sort(key=lambda item: item[0])
+              return resolved, stable
+
+          updates = []
+          all_rows = []
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+
+          for sub in SUBMODULES:
+              name = sub["name"]
+              path = sub["path"]
+              current_sha = get_pinned_sha(path)
+              try:
+                  tag_output = ls_remote_tags(sub["upstream"])
+              except RuntimeError as exc:
+                  print(f"::warning::{exc}")
+                  all_rows.append((name, "unknown", "fetch failed", current_sha[:12], "-", "skipped"))
+                  continue
+
+              resolved, stable = parse_tags(tag_output, sub["skip_ge_90"])
+              if not stable:
+                  print(f"::warning::No stable release tags found for {name}")
+                  all_rows.append((name, "unknown", "none found", current_sha[:12], "-", "skipped"))
+                  continue
+
+              current_tags = [t for t, s in resolved.items() if s == current_sha and VERSION_TAG_RE.match(t)]
+              current_tag = sorted(current_tags)[-1] if current_tags else "(untagged)"
+              current_ver = None
+              if current_tags:
+                  m = VERSION_TAG_RE.match(current_tag)
+                  if m:
+                      current_ver = tuple(int(p) for p in m.group(1).split("."))
+
+              latest_ver, latest_tag, latest_sha = stable[-1]
+              if current_ver is None:
+                  print(
+                      f"::warning::{name} is pinned to untagged commit {current_sha[:12]}; "
+                      f"skipping automatic update to {latest_tag} ({latest_sha[:12]})."
+                  )
+                  all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "skipped (untagged pin)"))
+                  continue
+
+              if latest_sha != current_sha and latest_ver > current_ver:
+                  try:
+                      mirror_tag_output = ls_remote_tags(sub["mirror"])
+                      mirror_resolved, _ = parse_tags(mirror_tag_output, sub["skip_ge_90"])
+                  except RuntimeError as exc:
+                      print(f"::warning::Could not verify mirror {sub['mirror']} for {name}: {exc}")
+                      all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "missing on mirror"))
+                      continue
+
+                  if latest_sha not in mirror_resolved.values():
+                      print(
+                          f"::warning::{name} {latest_tag} ({latest_sha[:12]}) is not yet available "
+                          f"on mirror {sub['mirror']}; skipping update."
+                      )
+                      all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "missing on mirror"))
+                      continue
+
+                  updates.append({
+                      "name": name,
+                      "path": path,
+                      "mirror": sub["mirror"],
+                      "upstream": sub["upstream"],
+                      "old_tag": current_tag,
+                      "new_tag": latest_tag,
+                      "old_sha": current_sha,
+                      "new_sha": latest_sha,
+                  })
+                  all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "update available"))
+              else:
+                  all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "up to date"))
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n### Submodule release check\n\n")
+                  fh.write("| Submodule | Current | Latest | Current SHA | Latest SHA | Status |\n")
+                  fh.write("| --- | --- | --- | --- | --- | --- |\n")
+                  for row in all_rows:
+                      fh.write(f"| `{row[0]}` | `{row[1]}` | `{row[2]}` | `{row[3]}` | `{row[4]}` | {row[5]} |\n")
+
+          if not updates:
+              print("All reachable, mirrored third-party submodules are up to date (or skipped with warnings).")
+              sys.exit(0)
+
+          run(["git", "config", "user.name", "github-actions[bot]"])
+          run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"])
+
+          allowed_paths = {s["path"] for s in SUBMODULES}
+          remote_ref = run(["git", "ls-remote", "--heads", "origin", UPDATE_BRANCH], check=False).stdout.strip()
+          if remote_ref:
+              run(["git", "fetch", "origin", UPDATE_BRANCH])
+              commit_log = run([
+                  "git", "log", "--format=%H%x00%an", f"origin/{BASE_BRANCH}..origin/{UPDATE_BRANCH}",
+              ]).stdout.splitlines()
+              changed_paths = {
+                  p for p in run([
+                      "git", "diff", "--name-only", f"origin/{BASE_BRANCH}...origin/{UPDATE_BRANCH}",
+                  ]).stdout.splitlines() if p.strip()
+              }
+              non_bot_commits = []
+              for line in commit_log:
+                  parts = line.split("\x00", 1)
+                  if len(parts) == 2 and parts[1] != "github-actions[bot]":
+                      non_bot_commits.append(f"{parts[0][:12]} ({parts[1]})")
+              extra_paths = sorted(changed_paths - allowed_paths)
+              if non_bot_commits or extra_paths:
+                  reasons = []
+                  if non_bot_commits:
+                      reasons.append("non-bot commits: " + ", ".join(non_bot_commits))
+                  if extra_paths:
+                      reasons.append("non-submodule paths: " + ", ".join(extra_paths))
+                  detail = "; ".join(reasons)
+                  print(
+                      f"::notice::Refusing to overwrite origin/{UPDATE_BRANCH} because it contains "
+                      f"changes beyond bot submodule pin updates ({detail})."
+                  )
+                  if summary_path:
+                      with open(summary_path, "a", encoding="utf-8") as fh:
+                          fh.write(
+                              f"\n> Skipped updating `{UPDATE_BRANCH}` to preserve existing changes "
+                              f"({detail}).\n"
+                          )
+                  sys.exit(0)
+
+          run(["git", "checkout", "-B", UPDATE_BRANCH, f"origin/{BASE_BRANCH}"])
+
+          for upd in updates:
+              run(["git", "update-index", "--cacheinfo", f"160000,{upd['new_sha']},{upd['path']}"])
+
+          diff_res = run(["git", "diff", "--cached", "--quiet"], check=False)
+          if diff_res.returncode == 0:
+              print("No staged submodule changes; skipping commit.")
+              sys.exit(0)
+
+          summary_lines = [f"- `{u['name']}`: `{u['old_tag']}` -> `{u['new_tag']}` (`{u['new_sha'][:12]}`)" for u in updates]
+          commit_msg = "chore: update third-party submodules\n\n" + "\n".join(summary_lines)
+          run(["git", "commit", "-m", commit_msg])
+
+          new_tree = run(["git", "rev-parse", "HEAD^{tree}"]).stdout.strip()
+          need_push = True
+          if remote_ref:
+              remote_tree_res = run(["git", "rev-parse", f"origin/{UPDATE_BRANCH}^{{tree}}"], check=False)
+              if remote_tree_res.returncode == 0 and remote_tree_res.stdout.strip() == new_tree:
+                  need_push = False
+                  print(f"Remote branch {UPDATE_BRANCH} already matches the proposed tree; skipping push.")
+
+          if need_push:
+              run(["git", "push", "--force-with-lease", "origin", f"HEAD:refs/heads/{UPDATE_BRANCH}"])
+
+          table_lines = [
+              "| Submodule | Current | Latest | Current SHA | Latest SHA |",
+              "| --- | --- | --- | --- | --- |",
+          ]
+          for u in updates:
+              table_lines.append(
+                  f"| `{u['name']}` | `{u['old_tag']}` | `{u['new_tag']}` | `{u['old_sha'][:12]}` | `{u['new_sha'][:12]}` |"
+              )
+
+          pr_title = "chore: update third-party submodules"
+          pr_body = "\n".join([
+              "Automated monthly check found newer stable upstream releases for the following third-party submodules:",
+              "",
+              *table_lines,
+              "",
+              "### Notes for maintainers",
+              "- Ensure the corresponding `XtMapper-dev/*` mirror repositories contain the new release commits before merging (configured automatically via the `MIRROR_SYNC_TOKEN` repository secret).",
+              "- If generated Wayland or libffi headers need refreshing for the new pins, set `ANDROID_NDK_HOME` and run `app/src/main/cpp/refresh-wayland-client.sh` from the repository root before merging.",
+          ])
+
+          existing = run([
+              "gh", "pr", "list",
+              "--base", BASE_BRANCH,
+              "--head", UPDATE_BRANCH,
+              "--state", "open",
+              "--json", "number",
+              "--jq", ".[0].number // empty",
+          ]).stdout.strip()
+
+          if existing:
+              run(["gh", "pr", "edit", existing, "--title", pr_title, "--body", pr_body])
+              print(f"Updated existing PR #{existing}.")
+          else:
+              res = run([
+                  "gh", "pr", "create",
+                  "--base", BASE_BRANCH,
+                  "--head", UPDATE_BRANCH,
+                  "--title", pr_title,
+                  "--body", pr_body,
+              ])
+              print(f"Created PR: {res.stdout.strip()}")
+          PY
