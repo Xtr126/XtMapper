@@ -216,7 +216,31 @@ jobs:
                       current_ver = tuple(int(p) for p in m.group(1).split("."))
 
               latest_ver, latest_tag, latest_sha = stable[-1]
-              if latest_sha != current_sha and (current_ver is None or latest_ver > current_ver):
+              if current_ver is None:
+                  print(
+                      f"::warning::{name} is pinned to untagged commit {current_sha[:12]}; "
+                      f"skipping automatic update to {latest_tag} ({latest_sha[:12]})."
+                  )
+                  all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "skipped (untagged pin)"))
+                  continue
+
+              if latest_sha != current_sha and latest_ver > current_ver:
+                  try:
+                      mirror_tag_output = ls_remote_tags(sub["mirror"])
+                      mirror_resolved, _ = parse_tags(mirror_tag_output, sub["skip_ge_90"])
+                  except RuntimeError as exc:
+                      print(f"::warning::Could not verify mirror {sub['mirror']} for {name}: {exc}")
+                      all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "missing on mirror"))
+                      continue
+
+                  if latest_sha not in mirror_resolved.values():
+                      print(
+                          f"::warning::{name} {latest_tag} ({latest_sha[:12]}) is not yet available "
+                          f"on mirror {sub['mirror']}; skipping update."
+                      )
+                      all_rows.append((name, current_tag, latest_tag, current_sha[:12], latest_sha[:12], "missing on mirror"))
+                      continue
+
                   updates.append({
                       "name": name,
                       "path": path,
@@ -240,11 +264,49 @@ jobs:
                       fh.write(f"| `{row[0]}` | `{row[1]}` | `{row[2]}` | `{row[3]}` | `{row[4]}` | {row[5]} |\n")
 
           if not updates:
-              print("All reachable third-party submodules are up to date with the latest stable releases.")
+              print("All reachable, mirrored third-party submodules are up to date (or skipped with warnings).")
               sys.exit(0)
 
           run(["git", "config", "user.name", "github-actions[bot]"])
           run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"])
+
+          allowed_paths = {s["path"] for s in SUBMODULES}
+          remote_ref = run(["git", "ls-remote", "--heads", "origin", UPDATE_BRANCH], check=False).stdout.strip()
+          if remote_ref:
+              run(["git", "fetch", "origin", UPDATE_BRANCH])
+              commit_log = run([
+                  "git", "log", "--format=%H%x00%an", f"origin/{BASE_BRANCH}..origin/{UPDATE_BRANCH}",
+              ]).stdout.splitlines()
+              changed_paths = {
+                  p for p in run([
+                      "git", "diff", "--name-only", f"origin/{BASE_BRANCH}..origin/{UPDATE_BRANCH}",
+                  ]).stdout.splitlines() if p.strip()
+              }
+              non_bot_commits = []
+              for line in commit_log:
+                  parts = line.split("\x00", 1)
+                  if len(parts) == 2 and parts[1] != "github-actions[bot]":
+                      non_bot_commits.append(f"{parts[0][:12]} ({parts[1]})")
+              extra_paths = sorted(changed_paths - allowed_paths)
+              if non_bot_commits or extra_paths:
+                  reasons = []
+                  if non_bot_commits:
+                      reasons.append("non-bot commits: " + ", ".join(non_bot_commits))
+                  if extra_paths:
+                      reasons.append("non-submodule paths: " + ", ".join(extra_paths))
+                  detail = "; ".join(reasons)
+                  print(
+                      f"::notice::Refusing to overwrite origin/{UPDATE_BRANCH} because it contains "
+                      f"changes beyond bot submodule pin updates ({detail})."
+                  )
+                  if summary_path:
+                      with open(summary_path, "a", encoding="utf-8") as fh:
+                          fh.write(
+                              f"\n> Skipped updating `{UPDATE_BRANCH}` to preserve existing changes "
+                              f"({detail}).\n"
+                          )
+                  sys.exit(0)
+
           run(["git", "checkout", "-B", UPDATE_BRANCH, f"origin/{BASE_BRANCH}"])
 
           for upd in updates:
@@ -260,10 +322,8 @@ jobs:
           run(["git", "commit", "-m", commit_msg])
 
           new_tree = run(["git", "rev-parse", "HEAD^{tree}"]).stdout.strip()
-          remote_ref = run(["git", "ls-remote", "--heads", "origin", UPDATE_BRANCH], check=False).stdout.strip()
           need_push = True
           if remote_ref:
-              run(["git", "fetch", "origin", UPDATE_BRANCH], check=False)
               remote_tree_res = run(["git", "rev-parse", f"origin/{UPDATE_BRANCH}^{{tree}}"], check=False)
               if remote_tree_res.returncode == 0 and remote_tree_res.stdout.strip() == new_tree:
                   need_push = False
