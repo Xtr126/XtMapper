@@ -279,7 +279,7 @@ jobs:
               ]).stdout.splitlines()
               changed_paths = {
                   p for p in run([
-                      "git", "diff", "--name-only", f"origin/{BASE_BRANCH}..origin/{UPDATE_BRANCH}",
+                      "git", "diff", "--name-only", f"origin/{BASE_BRANCH}...origin/{UPDATE_BRANCH}",
                   ]).stdout.splitlines() if p.strip()
               }
               non_bot_commits = []
