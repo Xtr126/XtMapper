@@ -16,13 +16,6 @@
             android:text="@string/disable_auto_profile" />
 
         <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/use_shizuku"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:checked="false"
-            android:text="@string/use_shizuku" />
-
-        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/block_keyboard_input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

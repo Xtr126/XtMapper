@@ -281,11 +281,52 @@ class MainActivity : AppCompatActivity() {
         val name = selectedProfileName
         if (name == null) {
             showAlertDialog(R.string.no_profile_selected, R.string.select_profile_from_below, null, R.string.ok)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && KeymapConfig(this).useVirtualDesktop) {
+            val profiles = KeymapProfiles(this)
+            profiles.setLastSelectedProfile(name)
+            val targetProfile = profiles.getProfile(name, false)
+            val targetPkg = targetProfile.packageName.takeIf {
+                it.isNotBlank() && it != packageName && it != BuildConfig.APPLICATION_ID
+            }
+            openVirtualDesktopFromCompose(
+                packageName = targetPkg,
+                profileName = name,
+                startMaximized = targetPkg != null,
+            )
         } else {
             if (offerWaydroidProfileMigration(KeymapConfig(this), name)) return
             if (isServiceBound) pointerOverlay?.launchProfile(name)
             else startPointer()
         }
+    }
+
+    fun setUseVirtualDesktopFromCompose(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            Toast.makeText(this, R.string.virtual_desktop_requires_android_12, Toast.LENGTH_SHORT).show()
+            return
+        }
+        KeymapConfig(this).setUseVirtualDesktop(enabled)
+    }
+
+    fun openVirtualDesktopFromCompose(
+        packageName: String? = null,
+        profileName: String? = selectedProfileName,
+        startMaximized: Boolean = false,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            Toast.makeText(this, R.string.virtual_desktop_requires_android_12, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(this, xtr.keymapper.desktop.VirtualDesktopActivity::class.java).apply {
+            if (!packageName.isNullOrBlank()) {
+                putExtra(xtr.keymapper.desktop.VirtualDesktopActivity.EXTRA_LAUNCH_PACKAGE, packageName)
+            }
+            if (!profileName.isNullOrBlank()) {
+                putExtra(xtr.keymapper.desktop.VirtualDesktopActivity.EXTRA_PROFILE_NAME, profileName)
+            }
+            putExtra(xtr.keymapper.desktop.VirtualDesktopActivity.EXTRA_START_MAXIMIZED, startMaximized)
+        }
+        startActivity(intent)
     }
 
     fun startPointer() {
@@ -561,11 +602,7 @@ class MainActivity : AppCompatActivity() {
 
     fun chooseInputModeFromCompose(onChanged: () -> Unit) {
         val config = KeymapConfig(this)
-        val modes = if (Environment.isWaydroid) {
-            intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_WAYDROID)
-        } else {
-            intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_SHIZUKU, KeymapConfig.MODE_WAYDROID)
-        }
+        val modes = intArrayOf(KeymapConfig.MODE_ROOT, KeymapConfig.MODE_SHIZUKU, KeymapConfig.MODE_WAYDROID)
         val labels = modes.map { mode ->
             getString(if (mode == KeymapConfig.MODE_WAYDROID && Environment.isWaydroid) {
                 R.string.input_mode_waydroid_detected

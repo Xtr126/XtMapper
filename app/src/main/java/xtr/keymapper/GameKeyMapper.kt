@@ -91,6 +91,8 @@ internal data class AppState(
     val inputMode: Int = KeymapConfig.MODE_ROOT,
     val waydroidServiceReady: Boolean = false,
     val waydroidCaptureEnabled: Boolean = false,
+    val useVirtualDesktop: Boolean = false,
+    val isVirtualDesktopSupported: Boolean = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
     val connectedDevices: List<HardwareDevice> = emptyList(),
     val profiles: List<GameProfile> = emptyList()
 )
@@ -103,6 +105,8 @@ private fun KeymapperApp(
     onToggleService: () -> Unit = {},
     onToggleInputMode: () -> Unit = {},
     onFixPermission: () -> Unit = {},
+    onToggleVirtualDesktop: (Boolean) -> Unit = {},
+    onOpenVirtualDesktop: () -> Unit = {},
     onTestInput: () -> Unit = {},
     onSelectProfile: (GameProfile) -> Unit = {},
     onLaunchProfile: (GameProfile) -> Unit = {},
@@ -167,6 +171,19 @@ private fun KeymapperApp(
                                     onToggleService = onToggleService,
                                     onToggleInputMode = onToggleInputMode,
                                     onFixPermission = onFixPermission
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            Box(
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                VirtualDesktopCard(
+                                    useVirtualDesktop = state.useVirtualDesktop,
+                                    isSupported = state.isVirtualDesktopSupported,
+                                    onToggleVirtualDesktop = onToggleVirtualDesktop,
+                                    onOpenVirtualDesktop = onOpenVirtualDesktop,
                                 )
                             }
 
@@ -290,6 +307,8 @@ private fun createComposeState(activity: MainActivity): AppState {
         hasShizukuPermission = hasShizuku,
         hasOverlayPermission = Settings.canDrawOverlays(activity),
         inputMode = config.inputMode,
+        useVirtualDesktop = config.useVirtualDesktop,
+        isVirtualDesktopSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
         connectedDevices = loadComposeDevices(),
         profiles = profiles
     )
@@ -338,6 +357,13 @@ private fun GameKeyMapperActivityContent(activity: MainActivity) {
         onFixPermission = {
             activity.fixPermissionFromCompose()
             refresh()
+        },
+        onToggleVirtualDesktop = { enabled ->
+            activity.setUseVirtualDesktopFromCompose(enabled)
+            refresh()
+        },
+        onOpenVirtualDesktop = {
+            activity.openVirtualDesktopFromCompose()
         },
         onTestInput = {
             activity.testInputFromCompose()
@@ -587,6 +613,103 @@ private fun PermissionRow(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
         ) {
             Text("Fix Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// ============ SECTION 1.5: VIRTUAL DESKTOP ============
+
+@Composable
+private fun VirtualDesktopCard(
+    useVirtualDesktop: Boolean,
+    isSupported: Boolean,
+    modifier: Modifier = Modifier,
+    onToggleVirtualDesktop: (Boolean) -> Unit,
+    onOpenVirtualDesktop: () -> Unit,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = KeymapperTheme.Surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.DesktopWindows,
+                    contentDescription = null,
+                    tint = KeymapperTheme.Accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.virtual_desktop_title),
+                    color = KeymapperTheme.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = stringResource(
+                    if (isSupported) R.string.virtual_desktop_description
+                    else R.string.virtual_desktop_requires_android_12
+                ),
+                color = KeymapperTheme.TextSecondary,
+                fontSize = 13.sp
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.virtual_desktop_launch_profiles_toggle),
+                    color = KeymapperTheme.TextPrimary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                )
+                Switch(
+                    checked = isSupported && useVirtualDesktop,
+                    onCheckedChange = onToggleVirtualDesktop,
+                    enabled = isSupported,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = KeymapperTheme.Success,
+                        checkedTrackColor = KeymapperTheme.Success.copy(alpha = 0.4f),
+                        uncheckedThumbColor = KeymapperTheme.TextSecondary,
+                        uncheckedTrackColor = KeymapperTheme.Border
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = onOpenVirtualDesktop,
+                enabled = isSupported,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = KeymapperTheme.Card)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.OpenInNew,
+                    contentDescription = null,
+                    tint = KeymapperTheme.TextPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.virtual_desktop_open_button),
+                    color = KeymapperTheme.TextPrimary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     }
 }

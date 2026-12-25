@@ -33,6 +33,15 @@ object RemoteServiceHelper {
     private var service: IRemoteService? = null
 
     @Volatile
+    private var cachedServiceIsShizuku: Boolean? = null
+
+    @Volatile
+    private var desktopFallbackService: IRemoteService? = null
+
+    @Volatile
+    private var desktopFallbackIsShizuku: Boolean? = null
+
+    @Volatile
     private var forceSelectedBackend = false
 
     @Volatile
@@ -43,6 +52,21 @@ object RemoteServiceHelper {
 
     @Volatile
     private var shellServiceBinder: IBinder? = null
+
+    @Volatile
+    private var systemAppServiceBinder: IBinder? = null
+
+    private class DesktopClientRecord(
+        val requestId: Long,
+        var binder: IBinder? = null,
+        var service: IRemoteService? = null,
+        var isSystemApp: Boolean = false,
+    )
+
+    private val desktopClients = HashMap<Any, DesktopClientRecord>()
+    private val retiringBinders = HashSet<IBinder>()
+    private val activeRootConnections = HashMap<IBinder, RemoteServiceConnection>()
+    private var desktopClientRequestId = 0L
 
     @Volatile
     private var shellServiceAuthenticationPending = false
@@ -119,9 +143,13 @@ object RemoteServiceHelper {
             shellAuthenticationRequestId++
             shellServiceAuthenticationPending = false
             shellServiceBinder = null
+            systemAppServiceBinder = null
             nativeShellServiceReady.value = false
             nativeShellCaptureEnabled.value = false
             service = null
+            cachedServiceIsShizuku = null
+            desktopFallbackService = null
+            desktopFallbackIsShizuku = null
             forceSelectedBackend = true
             obsolete
         }
@@ -133,15 +161,106 @@ object RemoteServiceHelper {
         }
     }
 
+    /**
+     * Root bind/unbind/scheduling seam. libsu 5.3.0 can hand back its cached Binder while that
+     * Binder is still retiring, so a rejected root bind is re-issued through this driver.
+     */
+    interface RootBindDriver {
+        fun bind(connection: ServiceConnection)
+        fun unbind(connection: ServiceConnection)
+        fun postDelayed(delayMillis: Long, task: Runnable)
+    }
+
+    private class LibsuRootBindDriver(private val intent: Intent) : RootBindDriver {
+        private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+        override fun bind(connection: ServiceConnection) = RootService.bind(intent, connection)
+
+        override fun unbind(connection: ServiceConnection) = RootService.unbind(connection)
+
+        override fun postDelayed(delayMillis: Long, task: Runnable) {
+            mainHandler.postDelayed(task, delayMillis)
+        }
+    }
+
+    internal const val MAX_ROOT_BIND_RETRIES = 5
+    internal const val ROOT_BIND_RETRY_DELAY_MILLIS = 200L
+
+    internal fun markBinderRetiringForTest(binder: IBinder, retiring: Boolean) {
+        synchronized(backendLock) {
+            if (retiring) retiringBinders.add(binder) else retiringBinders.remove(binder)
+        }
+    }
+
+    internal fun resetRootBindStateForTest() {
+        synchronized(backendLock) {
+            retiringBinders.clear()
+            activeRootConnections.clear()
+            service = null
+            cachedServiceIsShizuku = null
+            desktopFallbackService = null
+            desktopFallbackIsShizuku = null
+        }
+    }
+
+    internal fun backendGenerationForTest(): Long = backendGeneration
+
     class RemoteServiceConnection(
         private val cb: RootRemoteServiceCallback,
         private val requestGeneration: Long,
         private val requestedShizuku: Boolean,
         private val shizukuArgs: Shizuku.UserServiceArgs?,
+        private val enforceModeMatch: Boolean = true,
+        private val isDesktopFallback: Boolean = false,
+        private val rootBindDriver: RootBindDriver? = null,
+        private val rootBindAttempt: Int = 0,
     ) : ServiceConnection {
         @Volatile
         private var connectedBinder: IBinder? = null
         private val staleBindingReleased = AtomicBoolean(false)
+
+        private fun isSuperseded(): Boolean = synchronized(backendLock) {
+            requestGeneration != backendGeneration ||
+                (enforceModeMatch && requestedShizuku != useShizuku)
+        }
+
+        /**
+         * The root bind returned a retiring Binder. Keep the pending callback and re-issue the
+         * bind with backoff; fail with null once retries are exhausted or the request is superseded.
+         */
+        private fun retryRootBindOrFail() {
+            val driver = rootBindDriver
+            if (requestedShizuku || driver == null ||
+                rootBindAttempt >= MAX_ROOT_BIND_RETRIES || isSuperseded()
+            ) {
+                cb.onConnection(null)
+                return
+            }
+            val delayMillis = ROOT_BIND_RETRY_DELAY_MILLIS * (rootBindAttempt + 1)
+            Log.i("xtmapper-startup", "Root bind returned a retiring Binder; retry ${rootBindAttempt + 1}/$MAX_ROOT_BIND_RETRIES in ${delayMillis}ms")
+            driver.postDelayed(delayMillis) {
+                if (isSuperseded()) {
+                    cb.onConnection(null)
+                    return@postDelayed
+                }
+                val next = RemoteServiceConnection(
+                    cb,
+                    requestGeneration,
+                    requestedShizuku,
+                    shizukuArgs,
+                    enforceModeMatch,
+                    isDesktopFallback,
+                    driver,
+                    rootBindAttempt + 1,
+                )
+                try {
+                    driver.bind(next)
+                } catch (e: Throwable) {
+                    Log.w("xtmapper-startup", "Failed to re-issue root bind", e)
+                    cb.onConnection(null)
+                }
+            }
+        }
 
         private fun releaseStaleBinding(staleBinder: IBinder? = connectedBinder) {
             if (!staleBindingReleased.compareAndSet(false, true)) return
@@ -159,7 +278,7 @@ object RemoteServiceHelper {
                         .onFailure { Log.w("xtmapper-startup", "Failed to stop a stale Shizuku user service", it) }
                 }
             } else {
-                runCatching { RootService.unbind(this) }
+                runCatching { rootBindDriver?.unbind(this) ?: RootService.unbind(this) }
                     .onFailure { Log.w("xtmapper-startup", "Failed to unbind a stale root service connection", it) }
             }
         }
@@ -167,36 +286,85 @@ object RemoteServiceHelper {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             Log.i("xtmapper-startup", "onServiceConnected: component=$name alive=${service.isBinderAlive}")
             connectedBinder = service
-            if (requestGeneration != backendGeneration ||
-                requestedShizuku != useShizuku
-            ) {
+            val staleOrRetiring = synchronized(backendLock) {
+                val retiring = service in retiringBinders
+                val stale = requestGeneration != backendGeneration ||
+                    (enforceModeMatch && requestedShizuku != useShizuku)
+                if (stale || retiring) retiring else null
+            }
+            if (staleOrRetiring != null) {
                 releaseStaleBinding(service)
+                if (staleOrRetiring) retryRootBindOrFail()
                 return
             }
 
-
             val remote = IRemoteService.Stub.asInterface(service)
-            RemoteServiceHelper.service = remote
-            forceSelectedBackend = false
+            val rejectedAsRetiring = synchronized(backendLock) {
+                if (service in retiringBinders) {
+                    true
+                } else {
+                    if (isDesktopFallback) {
+                        desktopFallbackService = remote
+                        desktopFallbackIsShizuku = requestedShizuku
+                    } else {
+                        RemoteServiceHelper.service = remote
+                        cachedServiceIsShizuku = requestedShizuku
+                        forceSelectedBackend = false
+                    }
+                    if (!requestedShizuku) {
+                        activeRootConnections[service] = this
+                    }
+                    false
+                }
+            }
+            if (rejectedAsRetiring) {
+                releaseStaleBinding(service)
+                retryRootBindOrFail()
+                return
+            }
             try {
                 service.linkToDeath({
-                    if (RemoteServiceHelper.service?.asBinder() == service) {
-                        RemoteServiceHelper.service = null
+                    synchronized(backendLock) {
+                        retiringBinders.remove(service)
+                        activeRootConnections.remove(service)
+                        clearCachedServiceForBinderLocked(service)
+                        desktopClients.entries.removeAll { it.value.binder == service }
                     }
                 }, 0)
-            } catch (_: RemoteException) {}
+            } catch (_: RemoteException) {
+                synchronized(backendLock) {
+                    retiringBinders.remove(service)
+                    activeRootConnections.remove(service)
+                    clearCachedServiceForBinderLocked(service)
+                    desktopClients.entries.removeAll { it.value.binder == service }
+                }
+            }
             cb.onConnection(remote)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
+            connectedBinder?.let { binder ->
+                synchronized(backendLock) {
+                    activeRootConnections.remove(binder, this)
+                    if (desktopFallbackService?.asBinder() == binder) {
+                        desktopFallbackService = null
+                        desktopFallbackIsShizuku = null
+                    }
+                }
+            }
             if (requestGeneration != backendGeneration ||
-                requestedShizuku != useShizuku
+                (enforceModeMatch && requestedShizuku != useShizuku)
             ) {
                 releaseStaleBinding()
                 return
             }
             if (service?.asBinder() == connectedBinder) {
-                service = null
+                synchronized(backendLock) {
+                    if (service?.asBinder() == connectedBinder) {
+                        service = null
+                        cachedServiceIsShizuku = null
+                    }
+                }
                 cb.onConnection(null)
             }
         }
@@ -384,6 +552,7 @@ object RemoteServiceHelper {
         val remoteBinder = remote.asBinder()
         shellServiceBinder = remoteBinder
         service = remote
+        cachedServiceIsShizuku = null
         nativeShellServiceReady.value = waydroid
         nativeShellCaptureEnabled.value = captureEnabled
         try {
@@ -394,7 +563,10 @@ object RemoteServiceHelper {
                         nativeShellServiceReady.value = false
                         nativeShellCaptureEnabled.value = false
                     }
-                    if (service?.asBinder() == remoteBinder) service = null
+                    if (service?.asBinder() == remoteBinder) {
+                        service = null
+                        cachedServiceIsShizuku = null
+                    }
                 }
             }, 0)
         } catch (_: RemoteException) {
@@ -403,7 +575,10 @@ object RemoteServiceHelper {
                 nativeShellServiceReady.value = false
                 nativeShellCaptureEnabled.value = false
             }
-            if (service?.asBinder() == remoteBinder) service = null
+            if (service?.asBinder() == remoteBinder) {
+                service = null
+                cachedServiceIsShizuku = null
+            }
         }
         Log.i("xtmapper-startup", "authenticated shell Binder cached: alive=${remoteBinder.isBinderAlive} version=$daemonVersion")
     }
@@ -439,13 +614,22 @@ object RemoteServiceHelper {
     }
 
     private fun getInstanceAsSystemApp(context: Context, callback: RootRemoteServiceCallback?) {
-        if (service == null) {
-            val mService = RemoteService(context.applicationContext)
-            mService.startedFromShell = true
-            service = mService
+        val systemService = synchronized(backendLock) {
+            val existing = service
+            val resolved = if (existing != null && existing.asBinder().isBinderAlive) {
+                existing
+            } else {
+                RemoteService(context.applicationContext).also {
+                    it.startedFromShell = true
+                    service = it
+                    cachedServiceIsShizuku = null
+                }
+            }
+            systemAppServiceBinder = resolved.asBinder()
+            forceSelectedBackend = false
+            resolved
         }
-        forceSelectedBackend = false
-        callback?.onConnection(service)
+        callback?.onConnection(systemService)
     }
 
     @JvmStatic
@@ -464,11 +648,25 @@ object RemoteServiceHelper {
         val forceBackend = forceSelectedBackend
 
         val activePointerService = TouchPointer.activeInstance?.mService
-        if (!forceBackend && activePointerService != null && activePointerService.asBinder().isBinderAlive) {
-            service = activePointerService
-            Log.i("xtmapper-startup", "getInstance: using active TouchPointer service")
-            callback.onConnection(activePointerService)
-            return
+        if (!forceBackend && activePointerService != null) {
+            val usable = synchronized(backendLock) {
+                val activeBinder = activePointerService.asBinder()
+                val isShellOrSystem = activeBinder == shellServiceBinder ||
+                    activeBinder == systemAppServiceBinder
+                val matchesCache = service?.asBinder() == activeBinder &&
+                    shouldReuseCachedServiceForMode(
+                        requestedShizuku = useShizuku,
+                        cachedServiceIsShizuku = cachedServiceIsShizuku,
+                        isShellOrSystemBinder = isShellOrSystem,
+                    )
+                activeBinder.isBinderAlive && activeBinder !in retiringBinders &&
+                    (isShellOrSystem || matchesCache)
+            }
+            if (usable) {
+                Log.i("xtmapper-startup", "getInstance: using active TouchPointer service")
+                callback.onConnection(activePointerService)
+                return
+            }
         }
 
         // 2. Check if we are a system app
@@ -478,8 +676,26 @@ object RemoteServiceHelper {
         }
 
         if (!forceBackend) {
-            val existing = service
-            if (existing != null && existing.asBinder().isBinderAlive) {
+            val existing = synchronized(backendLock) {
+                val candidate = service
+                val candidateBinder = candidate?.asBinder()
+                val isShellOrSystem = candidateBinder != null &&
+                    (candidateBinder == shellServiceBinder || candidateBinder == systemAppServiceBinder)
+                if (candidate != null && candidateBinder != null &&
+                    candidateBinder.isBinderAlive &&
+                    candidateBinder !in retiringBinders &&
+                    shouldReuseCachedServiceForMode(
+                        requestedShizuku = useShizuku,
+                        cachedServiceIsShizuku = cachedServiceIsShizuku,
+                        isShellOrSystemBinder = isShellOrSystem,
+                    )
+                ) {
+                    candidate
+                } else {
+                    null
+                }
+            }
+            if (existing != null) {
                 Log.i("xtmapper-startup", "getInstance: using cached service Binder")
                 callback.onConnection(existing)
                 return
@@ -494,11 +710,13 @@ object RemoteServiceHelper {
         } else {
             null
         }
+        val rootIntent = Intent(context, RootRemoteService::class.java)
         val connection = RemoteServiceConnection(
             callback,
             requestGeneration,
             requestedShizuku,
             shizukuArgs,
+            rootBindDriver = if (requestedShizuku) null else LibsuRootBindDriver(rootIntent),
         )
         if (requestedShizuku) {
             if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -508,11 +726,291 @@ object RemoteServiceHelper {
             }
         } else {
             if (Shell.isAppGrantedRoot() != false) {
-                val intent = Intent(context, RootRemoteService::class.java)
-                RootService.bind(intent, connection)
+                RootService.bind(rootIntent, connection)
             } else {
                 callback.onConnection(null)
             }
+        }
+    }
+
+    private fun clearCachedServiceForBinderLocked(binder: IBinder) {
+        if (service?.asBinder() == binder) {
+            service = null
+            cachedServiceIsShizuku = null
+        }
+        if (desktopFallbackService?.asBinder() == binder) {
+            desktopFallbackService = null
+            desktopFallbackIsShizuku = null
+        }
+    }
+
+    internal fun shouldReuseCachedServiceForMode(
+        requestedShizuku: Boolean,
+        cachedServiceIsShizuku: Boolean?,
+        isShellOrSystemBinder: Boolean,
+    ): Boolean = isShellOrSystemBinder || cachedServiceIsShizuku == requestedShizuku
+
+    private fun isBinderRetiring(binder: IBinder): Boolean =
+        synchronized(backendLock) { binder in retiringBinders }
+
+    private fun markBinderRetiringLocked(binder: IBinder): RemoteServiceConnection? {
+        retiringBinders.add(binder)
+        clearCachedServiceForBinderLocked(binder)
+        return activeRootConnections.remove(binder)
+    }
+
+    @JvmStatic
+    fun stopKeymapperServer(target: IRemoteService) {
+        val binder = target.asBinder()
+        var rootConnToUnbind: RemoteServiceConnection? = null
+        val keepDaemonAlive = synchronized(backendLock) {
+            if (hasDesktopClientsForBinderLocked(binder)) {
+                true
+            } else {
+                if (shellServiceBinder != binder && systemAppServiceBinder != binder) {
+                    rootConnToUnbind = markBinderRetiringLocked(binder)
+                }
+                false
+            }
+        }
+        if (keepDaemonAlive) {
+            target.stopInputServer()
+        } else {
+            val unbindConn = rootConnToUnbind
+            if (unbindConn != null) {
+                val doUnbind = { runCatching { RootService.unbind(unbindConn) } }
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    doUnbind()
+                } else {
+                    Handler(Looper.getMainLooper()).post { doUnbind() }
+                }
+            }
+            try {
+                target.stopServer()
+            } catch (e: Throwable) {
+                synchronized(backendLock) { retiringBinders.remove(binder) }
+                throw e
+            }
+        }
+    }
+
+    @JvmStatic
+    fun releaseVirtualDesktopClient(clientToken: Any) {
+        val idleServiceToStop: IRemoteService? = synchronized(backendLock) {
+            val entry = desktopClients.remove(clientToken) ?: return
+            val binder = entry.binder ?: return@synchronized null
+            val remote = entry.service ?: return@synchronized null
+            if (entry.isSystemApp ||
+                shellServiceBinder == binder ||
+                systemAppServiceBinder == binder ||
+                hasDesktopClientsForBinderLocked(binder) ||
+                isKeymappingActiveForBinderLocked(binder)
+            ) {
+                return@synchronized null
+            }
+            remote
+        }
+        if (idleServiceToStop != null) {
+            stopIdleServiceAsync(idleServiceToStop)
+        }
+    }
+
+    private fun hasDesktopClientsForBinderLocked(binder: IBinder): Boolean {
+        val iterator = desktopClients.entries.iterator()
+        var held = false
+        while (iterator.hasNext()) {
+            val record = iterator.next().value
+            val recordBinder = record.binder
+            if (recordBinder != null && !recordBinder.isBinderAlive) {
+                iterator.remove()
+                continue
+            }
+            if (recordBinder == null || recordBinder == binder) {
+                held = true
+            }
+        }
+        return held
+    }
+
+    private fun isKeymappingActiveForBinderLocked(binder: IBinder): Boolean {
+        val active = TouchPointer.activeInstance ?: return false
+        val pointerService = active.mService ?: return true
+        val pointerBinder = pointerService.asBinder()
+        return pointerBinder == binder && pointerBinder.isBinderAlive
+    }
+
+    private fun stopIdleServiceAsync(target: IRemoteService) {
+        val binder = target.asBinder()
+        val rootConnToUnbind: RemoteServiceConnection? = synchronized(backendLock) {
+            val idle = !hasDesktopClientsForBinderLocked(binder) &&
+                !isKeymappingActiveForBinderLocked(binder) &&
+                shellServiceBinder != binder &&
+                systemAppServiceBinder != binder &&
+                binder !in retiringBinders
+            if (!idle || !binder.isBinderAlive) return
+            markBinderRetiringLocked(binder)
+        }
+        val dispatchStop = {
+            Thread({
+                try {
+                    if (binder.isBinderAlive) {
+                        target.stopServer()
+                    } else {
+                        synchronized(backendLock) { retiringBinders.remove(binder) }
+                    }
+                } catch (e: Throwable) {
+                    synchronized(backendLock) { retiringBinders.remove(binder) }
+                    Log.w("xtmapper-startup", "Failed to stop idle remote service after desktop release", e)
+                }
+            }, "xtmapper-desktop-service-stop").apply {
+                isDaemon = true
+                start()
+            }
+        }
+        if (rootConnToUnbind != null) {
+            // Unbind on the main thread first so libsu drops its cached root service record
+            // before stopServer() tears down the process.
+            Handler(Looper.getMainLooper()).post {
+                runCatching { RootService.unbind(rootConnToUnbind) }
+                    .onFailure { Log.w("xtmapper-startup", "Failed to unbind retiring root service", it) }
+                dispatchStop()
+            }
+        } else {
+            dispatchStop()
+        }
+    }
+
+    @JvmStatic
+    fun getInstanceForVirtualDesktop(context: Context, callback: RootRemoteServiceCallback) {
+        getInstanceForVirtualDesktop(context, null, callback)
+    }
+
+    @JvmStatic
+    fun getInstanceForVirtualDesktop(
+        context: Context,
+        clientToken: Any?,
+        callback: RootRemoteServiceCallback,
+    ) {
+        val config = KeymapConfig(context)
+        val forceBackend = forceSelectedBackend
+        val requestId = if (clientToken != null) {
+            synchronized(backendLock) {
+                val id = ++desktopClientRequestId
+                desktopClients[clientToken] = DesktopClientRecord(requestId = id)
+                id
+            }
+        } else {
+            0L
+        }
+
+        fun deliver(remote: IRemoteService?, isSystemApp: Boolean = false) {
+            if (clientToken == null) {
+                callback.onConnection(remote)
+                return
+            }
+            var stopOrphan = false
+            synchronized(backendLock) {
+                val record = desktopClients[clientToken]
+                if (remote == null) {
+                    if (record != null && record.requestId == requestId) {
+                        desktopClients.remove(clientToken)
+                    }
+                } else if (record != null && record.requestId == requestId) {
+                    record.binder = remote.asBinder()
+                    record.service = remote
+                    record.isSystemApp = isSystemApp
+                } else if (record == null) {
+                    stopOrphan = !isSystemApp &&
+                        shellServiceBinder != remote.asBinder() &&
+                        systemAppServiceBinder != remote.asBinder()
+                }
+            }
+            callback.onConnection(remote)
+            if (stopOrphan && remote != null) {
+                stopIdleServiceAsync(remote)
+            }
+        }
+
+        if (hasLiveShellService()) {
+            val shell = service
+            if (shell != null && shell.asBinder().isBinderAlive) {
+                deliver(shell)
+                return
+            }
+        }
+
+        val activePointerService = TouchPointer.activeInstance?.mService
+        if (!forceBackend && activePointerService != null &&
+            activePointerService.asBinder().isBinderAlive &&
+            !isBinderRetiring(activePointerService.asBinder())
+        ) {
+            deliver(activePointerService)
+            return
+        }
+
+        if (isSystemApp(context)) {
+            getInstanceAsSystemApp(context) { systemService ->
+                deliver(systemService, isSystemApp = true)
+            }
+            return
+        }
+
+        if (!forceBackend) {
+            val existing = synchronized(backendLock) {
+                val primary = service?.takeIf {
+                    it.asBinder().isBinderAlive && it.asBinder() !in retiringBinders
+                }
+                primary ?: desktopFallbackService?.takeIf {
+                    it.asBinder().isBinderAlive && it.asBinder() !in retiringBinders
+                }
+            }
+            if (existing != null) {
+                deliver(existing)
+                return
+            }
+        }
+
+        val shizukuReady = runCatching {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        val rootGranted = Shell.isAppGrantedRoot()
+        val chooseShizuku = when {
+            config.isShizukuMode -> when {
+                shizukuReady -> true
+                rootGranted == true -> false
+                else -> null
+            }
+            rootGranted != false -> false
+            shizukuReady -> true
+            else -> null
+        }
+
+        if (chooseShizuku == null) {
+            deliver(null)
+            return
+        }
+
+        val isDesktopFallback = chooseShizuku != config.isShizukuMode
+        val requestGeneration = backendGeneration
+        val shizukuArgs = if (chooseShizuku) {
+            createShizukuUserServiceArgs(context, requestGeneration)
+        } else {
+            null
+        }
+        val rootIntent = Intent(context, RootRemoteService::class.java)
+        val connection = RemoteServiceConnection(
+            { remote -> deliver(remote) },
+            requestGeneration,
+            chooseShizuku,
+            shizukuArgs,
+            enforceModeMatch = false,
+            isDesktopFallback = isDesktopFallback,
+            rootBindDriver = if (chooseShizuku) null else LibsuRootBindDriver(rootIntent),
+        )
+        if (chooseShizuku) {
+            bindShizukuService(shizukuArgs!!, connection)
+        } else {
+            RootService.bind(rootIntent, connection)
         }
     }
 }

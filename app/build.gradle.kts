@@ -23,8 +23,8 @@ android {
         applicationId = "xtr.keymapper"
         minSdk = 25
         targetSdk = 34
-        versionCode = 27
-        versionName = "2.7.0"
+        versionCode = 28
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -126,6 +126,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     compileOnly(project(path = ":app:hidden-api"))
+    implementation(project(path = ":compound-desktop"))
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)

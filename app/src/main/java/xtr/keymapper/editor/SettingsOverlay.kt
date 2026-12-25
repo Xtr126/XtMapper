@@ -17,7 +17,6 @@ import androidx.core.view.MenuItemCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import xtr.keymapper.Environment
 import xtr.keymapper.R
 import xtr.keymapper.databinding.KeymapEditorItemBinding
 import xtr.keymapper.databinding.KeymapEditorLayoutBinding
@@ -139,22 +138,11 @@ class SettingsOverlay(
         val settingsBinding = SettingsBinding.inflate(LayoutInflater.from(context))
 
         settingsBinding.autoProfileSwitch.isChecked = keymapConfig.disableAutoProfiling
-        settingsBinding.useShizuku.isChecked = keymapConfig.isShizukuMode
-        val initialMode = keymapConfig.inputMode
-        val showShizuku = !Environment.isWaydroid && !keymapConfig.isWaydroidMode
-        settingsBinding.useShizuku.visibility = if (showShizuku) View.VISIBLE else View.GONE
         settingsBinding.editorOverlay.isChecked = keymapConfig.editorOverlay
 
         val isRoot = keymapConfig.isRootMode
         settingsBinding.blockKeyboardInput.visibility = if (isRoot) View.VISIBLE else View.GONE
         settingsBinding.blockKeyboardInput.isChecked = isRoot && keymapConfig.blockKeyboardInput
-
-        settingsBinding.useShizuku.setOnCheckedChangeListener { _, isChecked ->
-            settingsBinding.blockKeyboardInput.visibility = if (isChecked) View.GONE else View.VISIBLE
-            if (isChecked) {
-                settingsBinding.blockKeyboardInput.isChecked = false
-            }
-        }
 
         settingsBinding.touchJitterSwitch.isChecked = keymapConfig.touchJitter
         settingsBinding.touchJitterSpread.value = keymapConfig.touchJitterSpread
@@ -168,13 +156,6 @@ class SettingsOverlay(
 
         val saveSettings = {
             keymapConfig.disableAutoProfiling = settingsBinding.autoProfileSwitch.isChecked
-            if (showShizuku) {
-                val shizuku = settingsBinding.useShizuku.isChecked
-                val nextMode = if (shizuku) KeymapConfig.MODE_SHIZUKU else KeymapConfig.MODE_ROOT
-                if (nextMode != initialMode && KeymapConfig(context).inputMode == initialMode) {
-                    keymapConfig.selectInputMode(nextMode)
-                }
-            }
             if (!keymapConfig.isWaydroidMode) {
                 keymapConfig.blockKeyboardInput =
                     !keymapConfig.isShizukuMode && settingsBinding.blockKeyboardInput.isChecked

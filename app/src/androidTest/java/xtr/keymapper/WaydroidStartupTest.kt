@@ -123,8 +123,8 @@ class WaydroidStartupTest {
 
             preferences.edit().putInt("input_mode", KeymapConfig.MODE_SHIZUKU).apply()
             val config = KeymapConfig(context)
-            assertTrue(config.isWaydroidMode)
-            assertFalse(config.useShizuku)
+            assertTrue(config.isShizukuMode)
+            assertTrue(config.useShizuku)
 
             config.selectInputMode(KeymapConfig.MODE_ROOT)
             assertTrue(KeymapConfig(context).isRootMode)

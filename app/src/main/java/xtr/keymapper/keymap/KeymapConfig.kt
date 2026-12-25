@@ -105,6 +105,9 @@ class KeymapConfig : Parcelable {
     @JvmField
     var inputMode = MODE_ROOT
 
+    @JvmField
+    var useVirtualDesktop = false
+
     val isShizukuMode: Boolean
         get() = inputMode == MODE_SHIZUKU
 
@@ -166,6 +169,7 @@ class KeymapConfig : Parcelable {
         blockKeyboardInput = parcel.dataAvail() > 0 && parcel.readByte().toInt() != 0
         blockKeyboardShortcutKey = if (parcel.dataAvail() > 0) parcel.readString() ?: "KEY_B" else "KEY_B"
         blockKeyboardShortcutKeyModifier = if (parcel.dataAvail() > 0) parcel.readString() else KEY_CTRL
+        useVirtualDesktop = parcel.dataAvail() > 0 && parcel.readByte().toInt() != 0
     }
 
     override fun writeToParcel(dest: Parcel, flags: Int) {
@@ -209,6 +213,7 @@ class KeymapConfig : Parcelable {
         dest.writeByte((if (blockKeyboardInput) 1 else 0).toByte())
         dest.writeString(blockKeyboardShortcutKey)
         dest.writeString(blockKeyboardShortcutKeyModifier)
+        dest.writeByte((if (useVirtualDesktop) 1 else 0).toByte())
     }
 
     override fun describeContents(): Int {
@@ -219,6 +224,11 @@ class KeymapConfig : Parcelable {
         inputMode = mode
         useShizuku = isShizukuMode
         sharedPref!!.edit().putInt("input_mode", mode).putBoolean("use_shizuku", useShizuku).apply()
+    }
+
+    fun setUseVirtualDesktop(enabled: Boolean) {
+        useVirtualDesktop = enabled
+        sharedPref?.edit()?.putBoolean(PREF_USE_VIRTUAL_DESKTOP, enabled)?.apply()
     }
 
     private fun loadSharedPrefs() {
@@ -264,6 +274,7 @@ class KeymapConfig : Parcelable {
             Environment.isWaydroid,
         )
         useShizuku = isShizukuMode
+        useVirtualDesktop = sharedPref.getBoolean(PREF_USE_VIRTUAL_DESKTOP, false)
     }
 
     fun applySharedPrefs(saveShortcutKeys: Boolean = true) {
@@ -307,9 +318,9 @@ class KeymapConfig : Parcelable {
         const val MODE_WAYDROID = 2
 
         internal fun resolveInputMode(storedMode: Int, legacyShizuku: Boolean, isWaydroid: Boolean): Int = when {
-            storedMode == MODE_ROOT || storedMode == MODE_WAYDROID -> storedMode
+            storedMode == MODE_ROOT || storedMode == MODE_SHIZUKU || storedMode == MODE_WAYDROID -> storedMode
             isWaydroid -> MODE_WAYDROID
-            storedMode == MODE_SHIZUKU || legacyShizuku -> MODE_SHIZUKU
+            legacyShizuku -> MODE_SHIZUKU
             else -> MODE_ROOT
         }
 
@@ -320,6 +331,7 @@ class KeymapConfig : Parcelable {
         const val TOUCHPAD_DISABLED = 5
 
         const val POINTER_OVERLAY = 7
+        const val PREF_USE_VIRTUAL_DESKTOP = "use_virtual_desktop"
 
         @JvmField
         val CREATOR: Parcelable.Creator<KeymapConfig> = object : Parcelable.Creator<KeymapConfig> {
