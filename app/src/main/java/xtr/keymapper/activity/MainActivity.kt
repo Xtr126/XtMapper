@@ -347,7 +347,8 @@ class MainActivity : AppCompatActivity() {
     private fun startPointer(
         displayId: Int?,
         autoStart: Boolean = false,
-        profileName: String? = selectedProfileName
+        profileName: String? = selectedProfileName,
+        skipWaydroidDimensionsWarning: Boolean = false,
     ) {
         val keymapConfig = KeymapConfig(this)
         val profiles = KeymapProfiles(this)
@@ -355,13 +356,28 @@ class MainActivity : AppCompatActivity() {
         if (offerWaydroidProfileMigration(keymapConfig, targetProfile)) return
         if (keymapConfig.isWaydroidMode) {
             if (!RemoteServiceHelper.isWaydroidShellServiceReady) {
-                if (!autoStart && !RemoteServiceHelper.isShellServiceAuthenticationPending()) showWaydroidCommand()
+                if (!autoStart && !RemoteServiceHelper.isShellServiceAuthenticationPending()) {
+                    if (!skipWaydroidDimensionsWarning &&
+                        warnWaydroidCustomDimensionsIfNeeded { showWaydroidCommand() }
+                    ) return
+                    showWaydroidCommand()
+                }
                 return
             }
             if (!RemoteServiceHelper.isWaydroidShellCaptureEnabled) {
                 if (!autoStart) showWaydroidCaptureUnavailable()
                 return
             }
+            if (!autoStart && !skipWaydroidDimensionsWarning &&
+                warnWaydroidCustomDimensionsIfNeeded {
+                    startPointer(
+                        displayId,
+                        autoStart = false,
+                        profileName = profileName,
+                        skipWaydroidDimensionsWarning = true,
+                    )
+                }
+            ) return
         }
         if (keymapConfig.isShizukuMode &&
             !RemoteServiceHelper.hasLiveShellService()
@@ -392,7 +408,14 @@ class MainActivity : AppCompatActivity() {
 
         if (!Settings.canDrawOverlays(this)) {
             requestOverlayPermission(
-                onGranted = { startPointer(displayId, autoStart, profileName) }
+                onGranted = {
+                    startPointer(
+                        displayId,
+                        autoStart,
+                        profileName,
+                        skipWaydroidDimensionsWarning = true,
+                    )
+                }
             )
             return
         }
@@ -624,7 +647,9 @@ class MainActivity : AppCompatActivity() {
     private fun selectInputMode(nextMode: Int) {
         val config = KeymapConfig(this)
         if (config.inputMode == nextMode) {
-            if (config.isWaydroidMode && !RemoteServiceHelper.isWaydroidShellServiceReady) showWaydroidCommand()
+            if (config.isWaydroidMode && !RemoteServiceHelper.isWaydroidShellServiceReady) {
+                if (!warnWaydroidCustomDimensionsIfNeeded { showWaydroidCommand() }) showWaydroidCommand()
+            }
             return
         }
         val wasActive = isComposeServiceActive()
@@ -637,7 +662,7 @@ class MainActivity : AppCompatActivity() {
         val modeStr = getString(inputModeLabel(nextMode))
         Toast.makeText(this, getString(R.string.input_mode_changed, modeStr), Toast.LENGTH_SHORT).show()
         if (config.isWaydroidMode) {
-            showWaydroidCommand()
+            if (!warnWaydroidCustomDimensionsIfNeeded { showWaydroidCommand() }) showWaydroidCommand()
             return
         }
         if (config.isShizukuMode) {
@@ -646,6 +671,17 @@ class MainActivity : AppCompatActivity() {
             else if (Shizuku.checkSelfPermission() != PERMISSION_GRANTED) alertShizukuNotAuthorized()
         }
         if (wasActive) startPointer()
+    }
+
+    private fun warnWaydroidCustomDimensionsIfNeeded(onContinue: () -> Unit): Boolean {
+        if (!Environment.hasWaydroidCustomDimensions) return false
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.waydroid_custom_dimensions_title)
+            .setMessage(R.string.waydroid_custom_dimensions_message)
+            .setPositiveButton(R.string.waydroid_custom_dimensions_continue) { _, _ -> onContinue() }
+            .setNegativeButton(R.string.waydroid_custom_dimensions_dismiss, null)
+            .show()
+        return true
     }
 
     private fun showWaydroidCommand() {
