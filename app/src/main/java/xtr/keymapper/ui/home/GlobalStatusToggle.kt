@@ -66,9 +66,7 @@ internal fun GlobalStatusToggle(
     )
 
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = KeymapperTheme.SurfaceElevated),
         elevation = CardDefaults.cardElevation(8.dp)

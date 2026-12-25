@@ -7,12 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,9 +54,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,42 +67,65 @@ import xtr.keymapper.R
 
 // ============ SECTION 3: PROFILE GRID ============
 
-internal fun LazyListScope.profileGrid(
-    profiles: List<GameProfile>,
+@Composable
+internal fun ProfilesHeaderRow(
     isOverlayChecked: Boolean,
-    onSelectProfile: (GameProfile) -> Unit,
-    onLaunchProfile: (GameProfile) -> Unit,
-    onEditProfile: (GameProfile) -> Unit,
-    onRenameProfile: (GameProfile) -> Unit,
-    onChangeProfileApp: (GameProfile) -> Unit,
-    onDeleteProfile: (GameProfile) -> Unit,
-    onToggleProfileEnabled: (GameProfile) -> Unit,
-    onStopService: () -> Unit,
-    onHelp: () -> Unit,
     onToggleOverlay: () -> Unit,
-    onExport: () -> Unit,
-    onImport: () -> Unit
+    modifier: Modifier = Modifier,
+    showImportExport: Boolean = false,
+    onImportExport: () -> Unit = {},
 ) {
-    item {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.game_profiles_title),
+            color = KeymapperTheme.TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Game Profiles",
-                color = KeymapperTheme.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (showImportExport) {
+                Button(
+                    onClick = onImportExport,
+                    modifier = Modifier.height(34.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KeymapperTheme.Accent.copy(alpha = 0.2f)
+                    ),
+                    border = BorderStroke(1.dp, KeymapperTheme.Accent.copy(alpha = 0.5f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = null,
+                        tint = KeymapperTheme.Accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.import_export),
+                        color = KeymapperTheme.Accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 Text(
                     text = stringResource(R.string.overlay),
                     color = KeymapperTheme.TextSecondary,
@@ -116,116 +143,147 @@ internal fun LazyListScope.profileGrid(
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
     }
+}
 
-    if (profiles.isEmpty()) {
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.Gamepad,
-                        contentDescription = null,
-                        tint = KeymapperTheme.TextSecondary,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No profiles yet",
-                        color = KeymapperTheme.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Use Add Game to create a profile.",
-                        color = KeymapperTheme.TextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-    }
-
-    val chunkedProfiles = profiles.chunked(2)
-    items(chunkedProfiles.size) { rowIndex ->
-        val rowItems = chunkedProfiles[rowIndex]
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                ProfileCard(
-                    profile = rowItems[0],
-                    onClick = { onSelectProfile(rowItems[0]) },
-                    onLaunch = { onLaunchProfile(rowItems[0]) },
-                    onEdit = { onEditProfile(rowItems[0]) },
-                    onRename = { onRenameProfile(rowItems[0]) },
-                    onChangeApp = { onChangeProfileApp(rowItems[0]) },
-                    onDelete = { onDeleteProfile(rowItems[0]) },
-                    onToggleEnabled = { onToggleProfileEnabled(rowItems[0]) },
-                    onStop = onStopService,
-                    onHelp = onHelp
-                )
-            }
-
-            if (rowItems.size > 1) {
-                Box(modifier = Modifier.weight(1f)) {
-                    ProfileCard(
-                        profile = rowItems[1],
-                        onClick = { onSelectProfile(rowItems[1]) },
-                        onLaunch = { onLaunchProfile(rowItems[1]) },
-                        onEdit = { onEditProfile(rowItems[1]) },
-                        onRename = { onRenameProfile(rowItems[1]) },
-                        onChangeApp = { onChangeProfileApp(rowItems[1]) },
-                        onDelete = { onDeleteProfile(rowItems[1]) },
-                        onToggleEnabled = { onToggleProfileEnabled(rowItems[1]) },
-                        onStop = onStopService,
-                        onHelp = onHelp
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-        }
-    }
-
-    item {
-        Button(
-            onClick = onImport,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = KeymapperTheme.Accent.copy(alpha = 0.2f)
-            ),
-            border = BorderStroke(1.dp, KeymapperTheme.Accent.copy(alpha = 0.5f))
-        ) {
+@Composable
+internal fun ProfilesEmptyState(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = Icons.Default.Sync,
+                imageVector = Icons.Default.Gamepad,
                 contentDescription = null,
-                tint = KeymapperTheme.Accent,
-                modifier = Modifier.size(20.dp)
+                tint = KeymapperTheme.TextSecondary,
+                modifier = Modifier.size(48.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = stringResource(R.string.import_export),
-                color = KeymapperTheme.Accent,
+                text = stringResource(R.string.no_profiles_yet),
+                color = KeymapperTheme.TextPrimary,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = stringResource(R.string.no_profiles_hint),
+                color = KeymapperTheme.TextSecondary,
+                fontSize = 12.sp
             )
         }
     }
 }
 
 @Composable
-private fun ProfileCard(
+internal fun ImportExportButton(
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onImport,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = KeymapperTheme.Accent.copy(alpha = 0.2f)
+        ),
+        border = BorderStroke(1.dp, KeymapperTheme.Accent.copy(alpha = 0.5f))
+    ) {
+        Icon(
+            imageVector = Icons.Default.Sync,
+            contentDescription = null,
+            tint = KeymapperTheme.Accent,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.import_export),
+            color = KeymapperTheme.Accent,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+internal fun LazyListScope.profileGrid(
+    profiles: List<GameProfile>,
+    columns: Int = 2,
+    isOverlayChecked: Boolean,
+    onSelectProfile: (GameProfile) -> Unit,
+    onLaunchProfile: (GameProfile) -> Unit,
+    onEditProfile: (GameProfile) -> Unit,
+    onRenameProfile: (GameProfile) -> Unit,
+    onChangeProfileApp: (GameProfile) -> Unit,
+    onDeleteProfile: (GameProfile) -> Unit,
+    onToggleProfileEnabled: (GameProfile) -> Unit,
+    onStopService: () -> Unit,
+    onHelp: () -> Unit,
+    onToggleOverlay: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit
+) {
+    val safeColumns = columns.coerceAtLeast(1)
+
+    item {
+        ProfilesHeaderRow(
+            isOverlayChecked = isOverlayChecked,
+            onToggleOverlay = onToggleOverlay,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+
+    if (profiles.isEmpty()) {
+        item {
+            ProfilesEmptyState()
+        }
+    }
+
+    val chunkedProfiles = profiles.chunked(safeColumns)
+    items(chunkedProfiles.size) { rowIndex ->
+        val rowItems = chunkedProfiles[rowIndex]
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(HomeLayoutPolicy.GRID_ITEM_SPACING_DP.dp)
+        ) {
+            for (columnIndex in 0 until safeColumns) {
+                val profile = rowItems.getOrNull(columnIndex)
+                if (profile != null) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        ProfileCard(
+                            profile = profile,
+                            onClick = { onSelectProfile(profile) },
+                            onLaunch = { onLaunchProfile(profile) },
+                            onEdit = { onEditProfile(profile) },
+                            onRename = { onRenameProfile(profile) },
+                            onChangeApp = { onChangeProfileApp(profile) },
+                            onDelete = { onDeleteProfile(profile) },
+                            onToggleEnabled = { onToggleProfileEnabled(profile) },
+                            onStop = onStopService,
+                            onHelp = onHelp
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    item {
+        Spacer(modifier = Modifier.height(8.dp))
+        ImportExportButton(
+            onImport = onImport,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+    }
+}
+
+@Composable
+internal fun ProfileCard(
     profile: GameProfile,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -240,30 +298,39 @@ private fun ProfileCard(
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
+    val cardContainerColor = if (profile.isActive) {
+        KeymapperTheme.StopHighlight.copy(alpha = 0.16f).compositeOver(KeymapperTheme.Surface)
+    } else {
+        KeymapperTheme.Card
+    }
+
     Card(
         modifier = modifier
-            .aspectRatio(1f)
+            .fillMaxWidth()
+            .heightIn(min = 216.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (profile.isActive) KeymapperTheme.StopHighlight.copy(alpha = 0.15f)
-            else KeymapperTheme.Card
-        ),
+        colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+        border = if (profile.isActive) {
+            BorderStroke(1.dp, KeymapperTheme.StopHighlight.copy(alpha = 0.55f))
+        } else {
+            null
+        },
         elevation = CardDefaults.cardElevation(
-            defaultElevation = if (profile.isActive) 8.dp else 2.dp
+            defaultElevation = if (profile.isActive) 4.dp else 2.dp
         )
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp, bottom = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
-
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (profile.isActive) KeymapperTheme.StopHighlight.copy(alpha = 0.3f)
+                color = if (profile.isActive) KeymapperTheme.StopHighlight.copy(alpha = 0.28f)
                 else KeymapperTheme.Border.copy(alpha = 0.3f),
-                modifier = Modifier.size(56.dp)
+                modifier = Modifier.size(52.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     val drawable = profile.icon
@@ -275,7 +342,7 @@ private fun ProfileCard(
                             bitmap = bitmap,
                             contentDescription = profile.appName,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .padding(2.dp)
                         )
                     } else {
@@ -284,71 +351,95 @@ private fun ProfileCard(
                             contentDescription = profile.appName,
                             tint = if (profile.isActive) KeymapperTheme.StopHighlight
                             else KeymapperTheme.TextSecondary,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = profile.appName,
                 color = KeymapperTheme.TextPrimary,
                 fontSize = 13.sp,
+                lineHeight = 17.sp,
                 fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                modifier = Modifier
+                    .heightIn(min = 34.dp)
+                    .padding(horizontal = 8.dp)
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = "${profile.keyCount} keys mapped",
                 color = KeymapperTheme.TextSecondary,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp)
             )
 
-            profile.lastUsed?.let {
-                Text(
-                    text = "Last used: $it",
-                    color = KeymapperTheme.TextSecondary.copy(alpha = 0.7f),
-                    fontSize = 10.sp
-                )
-            }
-
-            if (!profile.isEnabled) {
-                Text(
-                    text = stringResource(R.string.profile_disabled_label),
-                    color = KeymapperTheme.Warning,
-                    fontSize = 11.sp
-                )
-            } else if (profile.isActive) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .background(
-                            KeymapperTheme.StopHighlight,
-                            RoundedCornerShape(6.dp)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
+            Box(
+                modifier = Modifier.height(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                profile.lastUsed?.let {
                     Text(
-                        text = "SELECTED",
-                        color = Color.White,
+                        text = "Last used: $it",
+                        color = KeymapperTheme.TextSecondary.copy(alpha = 0.7f),
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .height(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!profile.isEnabled) {
+                    Text(
+                        text = stringResource(R.string.profile_disabled_label),
+                        color = KeymapperTheme.Warning,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else if (profile.isActive) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                KeymapperTheme.StopHighlight,
+                                RoundedCornerShape(6.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "SELECTED",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 IconButton(onClick = onLaunch) {
