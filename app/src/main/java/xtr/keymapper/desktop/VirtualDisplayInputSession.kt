@@ -249,20 +249,22 @@ class VirtualDisplayInputSession(
         setPaused(!isPaused)
     }
 
-    override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
-        if (if (action == InputService.UP) !canInjectRelease() else stopped) return
-        if (pointerId in MOUSE_OWNED_POINTER_IDS) {
-            when (action) {
-                InputService.UP -> activeMouseAimPointerIds.remove(pointerId)
-                InputService.DOWN, InputService.MOVE -> activeMouseAimPointerIds.add(pointerId)
-            }
-        }
+    override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean {
+        if (if (action == InputService.UP) !canInjectRelease() else stopped) return false
         val target = touchJitter.wrapCoordinates(x, y, action, pointerId)
-        when (action) {
+        val injected = when (action) {
             InputService.UP -> injector.injectTouch(MotionEvent.ACTION_UP, pointerId, 0.0f, target.x, target.y)
             InputService.DOWN -> injector.injectTouch(MotionEvent.ACTION_DOWN, pointerId, 1.0f, target.x, target.y)
             InputService.MOVE -> injector.injectTouch(MotionEvent.ACTION_MOVE, pointerId, 0.0f, target.x, target.y)
+            else -> false
         }
+        if (pointerId in MOUSE_OWNED_POINTER_IDS) {
+            when (action) {
+                InputService.UP -> activeMouseAimPointerIds.remove(pointerId)
+                InputService.DOWN, InputService.MOVE -> if (injected) activeMouseAimPointerIds.add(pointerId)
+            }
+        }
+        return injected
     }
 
     override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) {

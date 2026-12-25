@@ -33,10 +33,11 @@ class KeyEventHandlerMacroTest {
         @Volatile
         var onInject: ((RecordedEvent) -> Unit)? = null
 
-        override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int) {
+        override fun injectEvent(x: Float, y: Float, action: Int, pointerId: Int): Boolean {
             val event = RecordedEvent(x, y, action, pointerId)
             events.add(event)
             onInject?.invoke(event)
+            return true
         }
 
         override fun injectHoverEvent(x: Float, y: Float, pointerId: Int) = Unit

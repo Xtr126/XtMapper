@@ -154,10 +154,11 @@ class VirtualDisplayMotionInjector @JvmOverloads constructor(
         }
     }
 
-    fun injectTouch(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float) {
+    fun injectTouch(actionIn: Int, pointerId: Int, pressure: Float, x: Float, y: Float): Boolean {
         synchronized(lock) {
-            val spec = buildTouchSpecLocked(actionIn, pointerId.toLong(), pressure, x, y) ?: return
+            val spec = buildTouchSpecLocked(actionIn, pointerId.toLong(), pressure, x, y) ?: return false
             dispatcher.dispatch(spec)
+            return true
         }
     }
 
