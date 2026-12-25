@@ -34,6 +34,9 @@ class ProfileMigrationInstrumentationTest {
     @Test
     fun typingInNameCancelsBindingCapture() {
         val profiles = KeymapProfiles(context)
+        val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val priorDefaultProfileInitialized =
+            settings.all[KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED] as? Boolean
         val sourceName = "Source ${UUID.randomUUID()}"
         val source = setOf("KEY_A 10 20 0", "SCREENSIZE 800 600")
         var copyName: String? = null
@@ -92,6 +95,16 @@ class ProfileMigrationInstrumentationTest {
                 dialog?.dismiss()
                 activity?.finish()
             }
+            val restoreSettings = settings.edit()
+            if (priorDefaultProfileInitialized == null) {
+                restoreSettings.remove(KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED)
+            } else {
+                restoreSettings.putBoolean(
+                    KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED,
+                    priorDefaultProfileInitialized,
+                )
+            }
+            restoreSettings.commit()
             profiles.sharedPref.edit().remove(sourceName).apply {
                 copyName?.let { remove(it) }
             }.commit()

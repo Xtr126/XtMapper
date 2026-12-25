@@ -61,6 +61,8 @@ class ShellServiceControlsTest {
         val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val priorInputMode = settings.all["input_mode"] as? Int
         val priorPointerMode = settings.all["pointer_mode"] as? Int
+        val priorDefaultProfileInitialized =
+            settings.all[KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED] as? Boolean
         val priorOverlayBypass = shell("settings get system alert_window_bypass_low_ram")
         val accessibility = automation.serviceInfo
         val priorAccessibilityFlags = accessibility.flags
@@ -163,6 +165,14 @@ class ShellServiceControlsTest {
             else restoreSettings.putInt("pointer_mode", priorPointerMode)
             if (priorInputMode == null) restoreSettings.remove("input_mode")
             else restoreSettings.putInt("input_mode", priorInputMode)
+            if (priorDefaultProfileInitialized == null) {
+                restoreSettings.remove(KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED)
+            } else {
+                restoreSettings.putBoolean(
+                    KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED,
+                    priorDefaultProfileInitialized,
+                )
+            }
             restoreSettings.commit()
             prefs.edit()
                 .putStringSet(defaultName, priorDefault)
