@@ -198,4 +198,19 @@
     <string name="vd_no_profile_banner_message_default_fallback" tools:ignore="MissingTranslation">No app profile yet — using Default for now. Create a profile for this app, choose an existing one, or dismiss.</string>
     <string name="vd_no_profile_choose_action" tools:ignore="MissingTranslation">Choose existing</string>
     <string name="vd_no_profile_dismiss_action" tools:ignore="MissingTranslation">Not now</string>
+
+    <!-- Adaptive home UI & collapsible cards -->
+    <string name="virtual_desktop_status_enabled" tools:ignore="MissingTranslation">Enabled</string>
+    <string name="virtual_desktop_status_disabled" tools:ignore="MissingTranslation">Disabled</string>
+    <string name="virtual_desktop_status_unavailable" tools:ignore="MissingTranslation">Android 12+ required</string>
+    <string name="connected_hardware_title" tools:ignore="MissingTranslation">Connected Hardware</string>
+    <string name="connected_hardware_test_input" tools:ignore="MissingTranslation">Test Input</string>
+    <string name="connected_hardware_empty" tools:ignore="MissingTranslation">No devices connected</string>
+    <string name="connected_hardware_summary_none" tools:ignore="MissingTranslation">No devices</string>
+    <string name="connected_hardware_summary_count" tools:ignore="MissingTranslation">%d connected</string>
+    <string name="card_expand" tools:ignore="MissingTranslation">Expand section</string>
+    <string name="card_collapse" tools:ignore="MissingTranslation">Collapse section</string>
+    <string name="game_profiles_title" tools:ignore="MissingTranslation">Game Profiles</string>
+    <string name="no_profiles_yet" tools:ignore="MissingTranslation">No profiles yet</string>
+    <string name="no_profiles_hint" tools:ignore="MissingTranslation">Use Add Games to create a profile.</string>
 </resources>
