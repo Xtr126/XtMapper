@@ -105,7 +105,7 @@ class KeymapProfilesTest {
         val profiles = KeymapProfiles(context, prefs)
 
         profiles.setProfileEnabled("Default", false)
-        assertFalse(profiles.profileExists("Default"))
+        assertEquals(emptySet<String>(), data["Default"])
 
         profiles.setProfileEnabled("Default", true)
         assertEquals(setOf("ENABLED"), data["Default"])

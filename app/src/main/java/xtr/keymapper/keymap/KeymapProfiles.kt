@@ -162,13 +162,13 @@ class KeymapProfiles @JvmOverloads constructor(
 
     private fun ensureDefaultProfile(profileName: String) {
         if (profileName == DEFAULT_PROFILE_NAME && !profileExists(profileName)) {
-            sharedPref.edit().putStringSet(profileName, emptySet()).apply()
+            sharedPref.edit().putStringSet(profileName, setOf("ENABLED")).apply()
         }
     }
 
     fun setProfileEnabled(profileName: String, enabled: Boolean) {
         val storedLines = sharedPref.getStringSet(profileName, null)
-        if (storedLines == null && (profileName != DEFAULT_PROFILE_NAME || !enabled)) return
+        if (storedLines == null && profileName != DEFAULT_PROFILE_NAME) return
         val lines = storedLines.orEmpty().toMutableSet()
         if (enabled) lines.add("ENABLED") else lines.remove("ENABLED")
         sharedPref.edit().putStringSet(profileName, lines).apply()
@@ -264,7 +264,7 @@ class KeymapProfiles @JvmOverloads constructor(
 
         fun parse(lines: Set<String>?): KeymapProfile {
             val profile = KeymapProfile()
-            profile.disabled = true
+            if (lines != null) profile.disabled = true
             profile.keySemantics = ProfileKeySemantics.parse(
                 lines?.singleOrNull { it.startsWith(ProfileKeySemantics.TAG) }
             )
