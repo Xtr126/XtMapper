@@ -145,4 +145,40 @@
     <string name="keymapper_service_running">XtMapper 服务正在运行</string>
     <string name="notification_launch_editor">点按打开编辑器（%1$s）</string>
     <string name="stop_service">停止服务</string>
+    <!-- Virtual Desktop (Compound integration) -->
+    <string name="virtual_desktop_title" tools:ignore="MissingTranslation">Virtual Desktop</string>
+    <string name="virtual_desktop_description" tools:ignore="MissingTranslation">Run apps in a desktop window inside XtMapper without overlay permission (Android 12+).</string>
+    <string name="virtual_desktop_requires_android_12" tools:ignore="MissingTranslation">Virtual Desktop requires Android 12 (API 31) or newer.</string>
+    <string name="virtual_desktop_launch_profiles_toggle" tools:ignore="MissingTranslation">Launch profiles in Virtual Desktop</string>
+    <string name="virtual_desktop_open_button" tools:ignore="MissingTranslation">Open Desktop</string>
+    <string name="vd_status_connecting" tools:ignore="MissingTranslation">Connecting to privileged service…</string>
+    <string name="vd_status_connected" tools:ignore="MissingTranslation">Privileged service connected.</string>
+    <string name="vd_status_privileged_unavailable" tools:ignore="MissingTranslation">Privileged service unavailable. Grant root access, authorize Shizuku, or start XtMapper via ADB shell.</string>
+    <string name="vd_status_shizuku_permission_required" tools:ignore="MissingTranslation">Shizuku permission is required to host Virtual Desktop apps.</string>
+    <string name="vd_status_shizuku_permission_denied" tools:ignore="MissingTranslation">Shizuku access was denied. Grant XtMapper access in Shizuku, then retry.</string>
+    <string name="vd_status_connection_error" tools:ignore="MissingTranslation">Could not connect to the Virtual Desktop service. Check root or Shizuku and retry.</string>
+    <string name="vd_toggle_mapping" tools:ignore="MissingTranslation">Toggle keymapping</string>
+    <string name="vd_switch_profile" tools:ignore="MissingTranslation">Switch keymap profile</string>
+    <string name="vd_edit_keymap" tools:ignore="MissingTranslation">Edit keymap</string>
+    <string name="vd_mapping_enabled" tools:ignore="MissingTranslation">Keymapping enabled (%1$s)</string>
+    <string name="vd_mapping_paused" tools:ignore="MissingTranslation">Keymapping paused</string>
+    <string name="vd_profile_switched" tools:ignore="MissingTranslation">Profile: %1$s</string>
+    <string name="vd_profile_already_editing" tools:ignore="MissingTranslation">Profile %1$s is already open in another editor</string>
+    <string name="vd_pointer_capture_unavailable" tools:ignore="MissingTranslation">Mouse Aim requires pointer capture, which this host does not currently support.</string>
+    <string name="vd_launch_failed" tools:ignore="MissingTranslation">Could not launch %1$s in Virtual Desktop.</string>
+    <string name="vd_setup_title" tools:ignore="MissingTranslation">Privileged Access Required</string>
+    <string name="vd_setup_open_main" tools:ignore="MissingTranslation">Main Screen</string>
+    <string name="vd_setup_authorize_shizuku" tools:ignore="MissingTranslation">Authorize Shizuku</string>
+    <string name="profile_name_exists" tools:ignore="MissingTranslation">A profile with this name already exists.</string>
+    <string name="profile_name_invalid" tools:ignore="MissingTranslation">Enter a valid profile name.</string>
+    <string name="vd_create_app_profile_title" tools:ignore="MissingTranslation">Create profile for %1$s?</string>
+    <string name="vd_create_app_profile_message" tools:ignore="MissingTranslation">This app has no keymap profile yet. Create an enabled profile before opening the editor?</string>
+    <string name="vd_create_app_profile_action" tools:ignore="MissingTranslation">Create profile</string>
+    <string name="vd_no_profile_status" tools:ignore="MissingTranslation">No profile</string>
+    <string name="vd_no_profile_toast" tools:ignore="MissingTranslation">No keymap profile for this app yet</string>
+    <string name="vd_no_profile_banner_title" tools:ignore="MissingTranslation">No keymap profile for %1$s</string>
+    <string name="vd_no_profile_banner_message" tools:ignore="MissingTranslation">Create a profile to map keys and mouse input, or dismiss to keep using this app normally.</string>
+    <string name="vd_no_profile_banner_message_default_fallback" tools:ignore="MissingTranslation">No app profile yet — using Default for now. Create a profile for this app, choose an existing one, or dismiss.</string>
+    <string name="vd_no_profile_choose_action" tools:ignore="MissingTranslation">Choose existing</string>
+    <string name="vd_no_profile_dismiss_action" tools:ignore="MissingTranslation">Not now</string>
 </resources>
