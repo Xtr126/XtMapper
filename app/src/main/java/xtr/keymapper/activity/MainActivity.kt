@@ -23,6 +23,7 @@ import android.os.RemoteException
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.DialogFragment
 import androidx.core.content.ContextCompat
@@ -64,6 +65,14 @@ class MainActivity : AppCompatActivity() {
     private var canStartShellProfile = false
     private var isServiceBound = false
     private var displaySelector: DisplaySelector? = null
+    internal var hasWaydroidCustomDimensions: () -> Boolean = { Environment.hasWaydroidCustomDimensions }
+    internal var isWaydroidShellServiceReady: () -> Boolean = { RemoteServiceHelper.isWaydroidShellServiceReady }
+    internal var isWaydroidShellCaptureEnabled: () -> Boolean = { RemoteServiceHelper.isWaydroidShellCaptureEnabled }
+    internal var isShellServiceAuthenticationPending: () -> Boolean = { RemoteServiceHelper.isShellServiceAuthenticationPending() }
+    internal var canDrawOverlays: () -> Boolean = { Settings.canDrawOverlays(this) }
+    internal var overlayPermissionRequester: ((onGranted: (() -> Unit)?) -> Unit)? = null
+    internal var pointerServiceStarter: ((Intent) -> Unit)? = null
+    internal var alertDialogShownListener: ((AlertDialog) -> Unit)? = null
 
     companion object {
         const val SHELL_INIT = "shell"
@@ -344,7 +353,7 @@ class MainActivity : AppCompatActivity() {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             ShellServiceAuthenticator.isPrivilegedUid(launchedFromUid)
 
-    private fun startPointer(
+    internal fun startPointer(
         displayId: Int?,
         autoStart: Boolean = false,
         profileName: String? = selectedProfileName,
@@ -355,8 +364,8 @@ class MainActivity : AppCompatActivity() {
         val targetProfile = profileName ?: profiles.getLastSelectedProfile()
         if (offerWaydroidProfileMigration(keymapConfig, targetProfile)) return
         if (keymapConfig.isWaydroidMode) {
-            if (!RemoteServiceHelper.isWaydroidShellServiceReady) {
-                if (!autoStart && !RemoteServiceHelper.isShellServiceAuthenticationPending()) {
+            if (!isWaydroidShellServiceReady()) {
+                if (!autoStart && !isShellServiceAuthenticationPending()) {
                     if (!skipWaydroidDimensionsWarning &&
                         warnWaydroidCustomDimensionsIfNeeded { showWaydroidCommand() }
                     ) return
@@ -364,7 +373,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return
             }
-            if (!RemoteServiceHelper.isWaydroidShellCaptureEnabled) {
+            if (!isWaydroidShellCaptureEnabled()) {
                 if (!autoStart) showWaydroidCaptureUnavailable()
                 return
             }
@@ -406,31 +415,37 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (!Settings.canDrawOverlays(this)) {
-            requestOverlayPermission(
-                onGranted = {
-                    startPointer(
-                        displayId,
-                        autoStart,
-                        profileName,
-                        skipWaydroidDimensionsWarning = true,
-                    )
-                }
-            )
+        if (!canDrawOverlays()) {
+            val onGranted = {
+                startPointer(
+                    displayId,
+                    autoStart,
+                    profileName,
+                    skipWaydroidDimensionsWarning = true,
+                )
+            }
+            val requester = overlayPermissionRequester
+            if (requester != null) requester(onGranted)
+            else requestOverlayPermission(onGranted = onGranted)
             return
         }
         if (!autoStart) selectedProfileName = targetProfile
         TouchPointer.currentSelectedProfile = targetProfile
-        if (Settings.canDrawOverlays(this)) {
+        if (canDrawOverlays()) {
             // A shell auto-start must not overwrite the profile the user chose in the app.
             if (!autoStart) profiles.setLastSelectedProfile(targetProfile)
             val intent = Intent(this, TouchPointer::class.java).apply {
                 putExtra(EditorActivity.PROFILE_NAME, targetProfile)
                 if (displayId != null) putExtra(TouchPointer.DISPLAY_ID, displayId)
             }
-            isServiceBound = bindService(intent, connection, BIND_AUTO_CREATE)
-            ContextCompat.startForegroundService(this, intent)
-            if (!autoStart) requestNotificationPermission()
+            val starter = pointerServiceStarter
+            if (starter != null) {
+                starter(intent)
+            } else {
+                isServiceBound = bindService(intent, connection, BIND_AUTO_CREATE)
+                ContextCompat.startForegroundService(this, intent)
+                if (!autoStart) requestNotificationPermission()
+            }
         }
     }
 
@@ -598,7 +613,11 @@ class MainActivity : AppCompatActivity() {
             .setMessage(messageId)
             .setPositiveButton(ok, listener)
             .setNegativeButton(R.string.cancel, null)
-        runOnUiThread { builder.create().show() }
+        runOnUiThread {
+            val dialog = builder.create()
+            dialog.show()
+            alertDialogShownListener?.invoke(dialog)
+        }
     }
 
     fun isComposeServiceActive(): Boolean = TouchPointer.isRunning
@@ -644,10 +663,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun selectInputMode(nextMode: Int) {
+    internal fun selectInputMode(nextMode: Int) {
         val config = KeymapConfig(this)
         if (config.inputMode == nextMode) {
-            if (config.isWaydroidMode && !RemoteServiceHelper.isWaydroidShellServiceReady) {
+            if (config.isWaydroidMode && !isWaydroidShellServiceReady()) {
                 if (!warnWaydroidCustomDimensionsIfNeeded { showWaydroidCommand() }) showWaydroidCommand()
             }
             return
@@ -673,14 +692,15 @@ class MainActivity : AppCompatActivity() {
         if (wasActive) startPointer()
     }
 
-    private fun warnWaydroidCustomDimensionsIfNeeded(onContinue: () -> Unit): Boolean {
-        if (!Environment.hasWaydroidCustomDimensions) return false
-        MaterialAlertDialogBuilder(this)
+    internal fun warnWaydroidCustomDimensionsIfNeeded(onContinue: () -> Unit): Boolean {
+        if (!hasWaydroidCustomDimensions()) return false
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.waydroid_custom_dimensions_title)
             .setMessage(R.string.waydroid_custom_dimensions_message)
             .setPositiveButton(R.string.waydroid_custom_dimensions_continue) { _, _ -> onContinue() }
             .setNegativeButton(R.string.waydroid_custom_dimensions_dismiss, null)
             .show()
+        alertDialogShownListener?.invoke(dialog)
         return true
     }
 
@@ -692,7 +712,7 @@ class MainActivity : AppCompatActivity() {
             showAlertDialog(R.string.input_mode_waydroid, R.string.waydroid_script_error, null, R.string.ok)
             return
         }
-        MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.input_mode_waydroid)
             .setMessage(getString(R.string.waydroid_start_command, command))
             .setPositiveButton(R.string.waydroid_copy_command) { _, _ ->
@@ -701,6 +721,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+        alertDialogShownListener?.invoke(dialog)
     }
 
     private fun showWaydroidCaptureUnavailable() {
