@@ -52,6 +52,10 @@ Always verify `app/build/outputs/androidTest-results/connected/debug/TEST-*.xml`
 
 When testing `AlertDialog` buttons via `getButton(...).performClick()`, call `instrumentation.waitForIdleSync()` before asserting dismissal or callback side effects, since `AlertDialog` dispatches button clicks asynchronously through `ButtonHandler`.
 
+Tests such as `ShellServiceControlsTest` require both `appops set xtr.keymapper.debug SYSTEM_ALERT_WINDOW allow` and `pm grant xtr.keymapper.debug android.permission.POST_NOTIFICATIONS` (after `pm clear`, missing notifications skips them). Restore both afterward.
+
+For tests that trigger `RemoteServiceHelper.prepareForBackendSwitch()` (e.g., via `MainActivity.selectInputMode()`), guard with `assumeFalse(RemoteServiceHelper.hasLiveShellService())` and `assumeFalse(RemoteServiceHelper.isShellServiceAuthenticationPending())`, and restore state with `RemoteServiceHelper.snapshotBackendStateForTest()` / `restoreBackendStateForTest(...)` instead of only saving `useShizuku`.
+
 For timing or startup failures, use the `service-debugging` skill to capture both app and server logs.
 
 ## Coverage & PR reporting requirements
