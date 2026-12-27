@@ -37,6 +37,17 @@ class KeymapProfile : Parcelable {
         waydroidShortcuts?.lines?.let(lines::addAll)
     }
 
+    fun mappedKeyCount(): Int =
+        keys.size +
+            dpadArray.count { it != null } +
+            swipeKeys.size +
+            shiftKeys.size +
+            macroIdMap.size +
+            (if (rightClick != null) 1 else 0) +
+            (if (mouseAimConfig != null) 1 else 0) +
+            (if (mouseWalk != null) 1 else 0) +
+            (if (camera != null) 1 else 0)
+
     @JvmField
     var packageName: String = BuildConfig.APPLICATION_ID
 
