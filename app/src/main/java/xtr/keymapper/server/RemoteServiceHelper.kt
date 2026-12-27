@@ -205,6 +205,58 @@ object RemoteServiceHelper {
 
     internal fun backendGenerationForTest(): Long = backendGeneration
 
+    internal data class BackendStateSnapshotForTest(
+        val service: IRemoteService?,
+        val cachedServiceIsShizuku: Boolean?,
+        val desktopFallbackService: IRemoteService?,
+        val desktopFallbackIsShizuku: Boolean?,
+        val forceSelectedBackend: Boolean,
+        val backendGeneration: Long,
+        val shellServiceBinder: IBinder?,
+        val systemAppServiceBinder: IBinder?,
+        val shellServiceAuthenticationPending: Boolean,
+        val nativeShellServiceReady: Boolean,
+        val nativeShellCaptureEnabled: Boolean,
+        val shellAuthenticationRequestId: Long,
+        val useShizuku: Boolean,
+    )
+
+    internal fun snapshotBackendStateForTest(): BackendStateSnapshotForTest = synchronized(backendLock) {
+        BackendStateSnapshotForTest(
+            service = service,
+            cachedServiceIsShizuku = cachedServiceIsShizuku,
+            desktopFallbackService = desktopFallbackService,
+            desktopFallbackIsShizuku = desktopFallbackIsShizuku,
+            forceSelectedBackend = forceSelectedBackend,
+            backendGeneration = backendGeneration,
+            shellServiceBinder = shellServiceBinder,
+            systemAppServiceBinder = systemAppServiceBinder,
+            shellServiceAuthenticationPending = shellServiceAuthenticationPending,
+            nativeShellServiceReady = nativeShellServiceReady.value,
+            nativeShellCaptureEnabled = nativeShellCaptureEnabled.value,
+            shellAuthenticationRequestId = shellAuthenticationRequestId,
+            useShizuku = useShizuku,
+        )
+    }
+
+    internal fun restoreBackendStateForTest(snapshot: BackendStateSnapshotForTest) {
+        synchronized(backendLock) {
+            service = snapshot.service
+            cachedServiceIsShizuku = snapshot.cachedServiceIsShizuku
+            desktopFallbackService = snapshot.desktopFallbackService
+            desktopFallbackIsShizuku = snapshot.desktopFallbackIsShizuku
+            forceSelectedBackend = snapshot.forceSelectedBackend
+            backendGeneration = snapshot.backendGeneration
+            shellServiceBinder = snapshot.shellServiceBinder
+            systemAppServiceBinder = snapshot.systemAppServiceBinder
+            shellServiceAuthenticationPending = snapshot.shellServiceAuthenticationPending
+            nativeShellServiceReady.value = snapshot.nativeShellServiceReady
+            nativeShellCaptureEnabled.value = snapshot.nativeShellCaptureEnabled
+            shellAuthenticationRequestId = snapshot.shellAuthenticationRequestId
+            useShizuku = snapshot.useShizuku
+        }
+    }
+
     class RemoteServiceConnection(
         private val cb: RootRemoteServiceCallback,
         private val requestGeneration: Long,

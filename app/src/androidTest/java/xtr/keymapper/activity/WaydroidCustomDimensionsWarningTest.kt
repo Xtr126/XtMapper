@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import xtr.keymapper.R
@@ -311,13 +312,16 @@ class WaydroidCustomDimensionsWarningTest {
         initialMode: Int = KeymapConfig.MODE_WAYDROID,
         block: (TestEnv) -> Unit,
     ) {
+        assumeFalse("Stop the test shell session first", RemoteServiceHelper.hasLiveShellService())
+        assumeFalse(RemoteServiceHelper.isShellServiceAuthenticationPending())
+
         val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val savedSettings = settings.all.toMap()
         val profiles = KeymapProfiles(context)
         val profileName = "WaydroidDimWarnTest-${UUID.randomUUID()}"
         val priorLastSelected = profiles.sharedPref.getString(KeymapProfiles.KEY_LAST_SELECTED_PROFILE, null)
         val priorTouchPointerProfile = TouchPointer.currentSelectedProfile
-        val priorUseShizuku = RemoteServiceHelper.useShizuku
+        val priorBackendState = RemoteServiceHelper.snapshotBackendStateForTest()
         val waydroidScript = File(context.filesDir, "start-waydroid.sh")
         val scriptExisted = waydroidScript.exists()
         val priorScriptBytes = if (scriptExisted) runCatching { waydroidScript.readBytes() }.getOrNull() else null
@@ -370,7 +374,7 @@ class WaydroidCustomDimensionsWarningTest {
             }
             instrumentation.waitForIdleSync()
 
-            RemoteServiceHelper.useShizuku = priorUseShizuku
+            RemoteServiceHelper.restoreBackendStateForTest(priorBackendState)
             TouchPointer.currentSelectedProfile = priorTouchPointerProfile
 
             if (priorScriptBytes != null) {
