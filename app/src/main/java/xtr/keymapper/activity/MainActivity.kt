@@ -127,6 +127,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val profiles = KeymapProfiles(this)
+        profiles.initializeDefaultProfileIfNeeded()
         val availableProfiles = profiles.getAllProfiles().keys
         val pendingProfile = StartupLaunch.pendingShellProfile(
             authenticatedShellLaunch,

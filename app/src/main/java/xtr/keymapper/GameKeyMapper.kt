@@ -274,9 +274,7 @@ private fun createComposeState(activity: MainActivity): AppState {
             // Keep the profile name and Compose fallback icon.
         }
 
-        val keyCount = keymapProfiles.sharedPref
-            .getStringSet(profileName, emptySet())
-            ?.size ?: 0
+        val keyCount = profile.mappedKeyCount()
 
         GameProfile(
             id = profileName,

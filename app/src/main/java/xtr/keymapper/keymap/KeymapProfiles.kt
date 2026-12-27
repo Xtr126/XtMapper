@@ -160,9 +160,19 @@ class KeymapProfiles @JvmOverloads constructor(
         }
     }
 
-    private fun ensureDefaultProfile(profileName: String) {
+    fun initializeDefaultProfileIfNeeded() {
+        val settings = context.getSharedPreferences("settings", MODE_PRIVATE)
+        if (settings.getBoolean(KEY_DEFAULT_PROFILE_INITIALIZED, false)) return
+        if (sharedPref.all.isEmpty()) {
+            ensureDefaultProfile(DEFAULT_PROFILE_NAME, enabled = true)
+        }
+        settings.edit().putBoolean(KEY_DEFAULT_PROFILE_INITIALIZED, true).apply()
+    }
+
+    private fun ensureDefaultProfile(profileName: String, enabled: Boolean = false) {
         if (profileName == DEFAULT_PROFILE_NAME && !profileExists(profileName)) {
-            sharedPref.edit().putStringSet(profileName, emptySet()).apply()
+            val lines = if (enabled) setOf("ENABLED") else emptySet()
+            sharedPref.edit().putStringSet(profileName, lines).apply()
         }
     }
 
@@ -260,6 +270,7 @@ class KeymapProfiles @JvmOverloads constructor(
     companion object {
         const val MOUSE_RIGHT = "MOUSE_RIGHT"
         const val KEY_LAST_SELECTED_PROFILE = "last_selected_profile"
+        internal const val KEY_DEFAULT_PROFILE_INITIALIZED = "default_profile_initialized"
         internal const val DEFAULT_PROFILE_NAME = "Default"
 
         fun parse(lines: Set<String>?): KeymapProfile {

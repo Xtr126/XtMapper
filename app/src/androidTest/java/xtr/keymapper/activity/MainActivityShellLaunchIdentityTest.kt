@@ -160,6 +160,8 @@ class MainActivityShellLaunchIdentityTest {
         val priorInputMode = settings.all["input_mode"] as? Int
         val priorPointerMode = settings.all["pointer_mode"] as? Int
         val priorAutoProfiling = settings.all["disable_auto_profile"] as? Boolean
+        val priorDefaultProfileInitialized =
+            settings.all[KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED] as? Boolean
         val priorTouchPointerProfile = TouchPointer.currentSelectedProfile
         val priorOverlayMode = packageAppOpMode(
             ShellAuthBridgeClient.runShell(automation, "appops get ${context.packageName} $OVERLAY_APP_OP")
@@ -246,6 +248,14 @@ class MainActivityShellLaunchIdentityTest {
             else restoreSettings.putInt("pointer_mode", priorPointerMode)
             if (priorAutoProfiling == null) restoreSettings.remove("disable_auto_profile")
             else restoreSettings.putBoolean("disable_auto_profile", priorAutoProfiling)
+            if (priorDefaultProfileInitialized == null) {
+                restoreSettings.remove(KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED)
+            } else {
+                restoreSettings.putBoolean(
+                    KeymapProfiles.KEY_DEFAULT_PROFILE_INITIALIZED,
+                    priorDefaultProfileInitialized,
+                )
+            }
             restoreSettings.commit()
 
             prefs.edit()
