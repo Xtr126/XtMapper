@@ -115,6 +115,8 @@ class ProfileMigrationInstrumentationTest {
     fun physicalEditorShortcutIsSavedToTheProfileOnly() {
         val profiles = KeymapProfiles(context)
         val profileName = "Physical ${UUID.randomUUID()}"
+        val designationKey = "designated_profile_${context.packageName}"
+        val priorDesignation = profiles.sharedPref.getString(designationKey, null)
         val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val savedSettings = settings.all
         val shortcuts = ProfileShortcuts(mapOf(
@@ -150,7 +152,11 @@ class ProfileMigrationInstrumentationTest {
         } finally {
             instrumentation.runOnMainSync { activity?.finish() }
             instrumentation.waitForIdleSync()
-            profiles.sharedPref.edit().remove(profileName).commit()
+            profiles.sharedPref.edit().apply {
+                remove(profileName)
+                if (priorDesignation == null) remove(designationKey)
+                else putString(designationKey, priorDesignation)
+            }.commit()
             settings.edit().clear().apply {
                 for ((key, value) in savedSettings) when (value) {
                     is Boolean -> putBoolean(key, value)
