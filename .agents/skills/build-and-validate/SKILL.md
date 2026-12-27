@@ -48,6 +48,10 @@ The debug app ID is `xtr.keymapper.debug` and the test APK ID is `xtr.keymapper.
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fully.qualified.TestClass
 ```
 
+Always verify `app/build/outputs/androidTest-results/connected/debug/TEST-*.xml` (or run `adb -s SERIAL shell am instrument -w -e class fully.qualified.TestClass xtr.keymapper.debug.test/androidx.test.runner.AndroidJUnitRunner`): Gradle can exit `0` (`BUILD SUCCESSFUL`) even when the XML reports `testRunFailed` (`Process crashed`).
+
+When testing `AlertDialog` buttons via `getButton(...).performClick()`, call `instrumentation.waitForIdleSync()` before asserting dismissal or callback side effects, since `AlertDialog` dispatches button clicks asynchronously through `ButtonHandler`.
+
 For timing or startup failures, use the `service-debugging` skill to capture both app and server logs.
 
 ## Coverage & PR reporting requirements
