@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xtr.keymapper.R
+import xtr.keymapper.ui.navigation.XtTooltip
 
 // ============ TOP BAR ============
 
@@ -107,24 +108,28 @@ internal fun AddProfileFAB(
     modifier: Modifier = Modifier,
     onAddProfile: () -> Unit
 ) {
-    ExtendedFloatingActionButton(
-        onClick = onAddProfile,
+    XtTooltip(
+        text = stringResource(R.string.tooltip_add_games_shortcut),
         modifier = modifier,
-        containerColor = KeymapperTheme.Accent,
-        contentColor = Color.White,
-        icon = {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp)
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.add_games),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    )
+    ) {
+        ExtendedFloatingActionButton(
+            onClick = onAddProfile,
+            containerColor = KeymapperTheme.Accent,
+            contentColor = Color.White,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp)
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.add_games),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        )
+    }
 }

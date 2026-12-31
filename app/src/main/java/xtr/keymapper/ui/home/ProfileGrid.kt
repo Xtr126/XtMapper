@@ -9,14 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -30,9 +27,6 @@ import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -40,192 +34,64 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import xtr.keymapper.R
 
-// ============ SECTION 3: PROFILE GRID ============
+// ============ PROFILE CARD & EMPTY STATE ============
 
-internal fun LazyListScope.profileGrid(
-    profiles: List<GameProfile>,
-    isOverlayChecked: Boolean,
-    onSelectProfile: (GameProfile) -> Unit,
-    onLaunchProfile: (GameProfile) -> Unit,
-    onEditProfile: (GameProfile) -> Unit,
-    onRenameProfile: (GameProfile) -> Unit,
-    onChangeProfileApp: (GameProfile) -> Unit,
-    onDeleteProfile: (GameProfile) -> Unit,
-    onToggleProfileEnabled: (GameProfile) -> Unit,
-    onStopService: () -> Unit,
-    onHelp: () -> Unit,
-    onToggleOverlay: () -> Unit,
-    onExport: () -> Unit,
-    onImport: () -> Unit
-) {
-    item {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Game Profiles",
-                color = KeymapperTheme.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-
-                Text(
-                    text = stringResource(R.string.overlay),
-                    color = KeymapperTheme.TextSecondary,
-                    fontSize = 12.sp
-                )
-                Switch(
-                    checked = isOverlayChecked,
-                    onCheckedChange = { onToggleOverlay() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = KeymapperTheme.Accent,
-                        checkedTrackColor = KeymapperTheme.Accent.copy(alpha = 0.4f),
-                        uncheckedThumbColor = KeymapperTheme.TextSecondary,
-                        uncheckedTrackColor = KeymapperTheme.Border
-                    )
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-    }
-
-    if (profiles.isEmpty()) {
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.Gamepad,
-                        contentDescription = null,
-                        tint = KeymapperTheme.TextSecondary,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No profiles yet",
-                        color = KeymapperTheme.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Use Add Game to create a profile.",
-                        color = KeymapperTheme.TextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-    }
-
-    val chunkedProfiles = profiles.chunked(2)
-    items(chunkedProfiles.size) { rowIndex ->
-        val rowItems = chunkedProfiles[rowIndex]
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                ProfileCard(
-                    profile = rowItems[0],
-                    onClick = { onSelectProfile(rowItems[0]) },
-                    onLaunch = { onLaunchProfile(rowItems[0]) },
-                    onEdit = { onEditProfile(rowItems[0]) },
-                    onRename = { onRenameProfile(rowItems[0]) },
-                    onChangeApp = { onChangeProfileApp(rowItems[0]) },
-                    onDelete = { onDeleteProfile(rowItems[0]) },
-                    onToggleEnabled = { onToggleProfileEnabled(rowItems[0]) },
-                    onStop = onStopService,
-                    onHelp = onHelp
-                )
-            }
-
-            if (rowItems.size > 1) {
-                Box(modifier = Modifier.weight(1f)) {
-                    ProfileCard(
-                        profile = rowItems[1],
-                        onClick = { onSelectProfile(rowItems[1]) },
-                        onLaunch = { onLaunchProfile(rowItems[1]) },
-                        onEdit = { onEditProfile(rowItems[1]) },
-                        onRename = { onRenameProfile(rowItems[1]) },
-                        onChangeApp = { onChangeProfileApp(rowItems[1]) },
-                        onDelete = { onDeleteProfile(rowItems[1]) },
-                        onToggleEnabled = { onToggleProfileEnabled(rowItems[1]) },
-                        onStop = onStopService,
-                        onHelp = onHelp
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-        }
-    }
-
-    item {
-        Button(
-            onClick = onImport,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = KeymapperTheme.Accent.copy(alpha = 0.2f)
-            ),
-            border = BorderStroke(1.dp, KeymapperTheme.Accent.copy(alpha = 0.5f))
-        ) {
-            Icon(
-                imageVector = Icons.Default.Sync,
-                contentDescription = null,
-                tint = KeymapperTheme.Accent,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.import_export),
-                color = KeymapperTheme.Accent,
-                fontWeight = FontWeight.Medium
-            )
-        }
+@Composable
+internal fun EmptyProfilesState(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Default.Gamepad,
+            contentDescription = null,
+            tint = KeymapperTheme.TextSecondary,
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.no_profiles_yet),
+            color = KeymapperTheme.TextPrimary,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.no_profiles_hint),
+            color = KeymapperTheme.TextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
 @Composable
-private fun ProfileCard(
+internal fun ProfileCard(
     profile: GameProfile,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -236,39 +102,51 @@ private fun ProfileCard(
     onDelete: () -> Unit,
     onToggleEnabled: () -> Unit,
     onStop: () -> Unit,
-    onHelp: () -> Unit
+    onHelp: () -> Unit,
 ) {
-    var showMenu by remember { mutableStateOf(false) }
+    var showMenu by rememberSaveable(profile.id) { mutableStateOf(false) }
+    val activeContainerColor = KeymapperTheme.StopHighlight
+        .copy(alpha = 0.16f)
+        .compositeOver(KeymapperTheme.Surface)
 
     Card(
         modifier = modifier
-            .aspectRatio(1f)
+            .fillMaxWidth()
+            .heightIn(min = 216.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (profile.isActive) KeymapperTheme.StopHighlight.copy(alpha = 0.15f)
-            else KeymapperTheme.Card
+            containerColor = if (profile.isActive) activeContainerColor else KeymapperTheme.Card,
         ),
+        border = if (profile.isActive) {
+            BorderStroke(1.dp, KeymapperTheme.StopHighlight.copy(alpha = 0.55f))
+        } else {
+            null
+        },
         elevation = CardDefaults.cardElevation(
-            defaultElevation = if (profile.isActive) 8.dp else 2.dp
-        )
+            defaultElevation = if (profile.isActive) 8.dp else 2.dp,
+        ),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 216.dp)
+                .padding(top = 16.dp, bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
-
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (profile.isActive) KeymapperTheme.StopHighlight.copy(alpha = 0.3f)
-                else KeymapperTheme.Border.copy(alpha = 0.3f),
-                modifier = Modifier.size(56.dp)
+                color = if (profile.isActive) {
+                    KeymapperTheme.StopHighlight.copy(alpha = 0.3f)
+                } else {
+                    KeymapperTheme.Border.copy(alpha = 0.3f)
+                },
+                modifier = Modifier.size(56.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     val drawable = profile.icon
                     if (drawable != null) {
-                        val bitmap = remember(profile.id) {
+                        val bitmap = remember(profile.id, drawable) {
                             drawable.toBitmap().asImageBitmap()
                         }
                         Image(
@@ -276,15 +154,18 @@ private fun ProfileCard(
                             contentDescription = profile.appName,
                             modifier = Modifier
                                 .size(40.dp)
-                                .padding(2.dp)
+                                .padding(2.dp),
                         )
                     } else {
                         Icon(
                             imageVector = profile.fallbackIcon ?: Icons.Default.Gamepad,
                             contentDescription = profile.appName,
-                            tint = if (profile.isActive) KeymapperTheme.StopHighlight
-                            else KeymapperTheme.TextSecondary,
-                            modifier = Modifier.size(28.dp)
+                            tint = if (profile.isActive) {
+                                KeymapperTheme.StopHighlight
+                            } else {
+                                KeymapperTheme.TextSecondary
+                            },
+                            modifier = Modifier.size(28.dp),
                         )
                     }
                 }
@@ -296,50 +177,78 @@ private fun ProfileCard(
                 text = profile.appName,
                 color = KeymapperTheme.TextPrimary,
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .padding(horizontal = 10.dp),
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "${profile.keyCount} keys mapped",
+                text = stringResource(R.string.profile_keys_mapped, profile.keyCount),
                 color = KeymapperTheme.TextSecondary,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
 
-            profile.lastUsed?.let {
-                Text(
-                    text = "Last used: $it",
-                    color = KeymapperTheme.TextSecondary.copy(alpha = 0.7f),
-                    fontSize = 10.sp
-                )
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .height(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                profile.lastUsed?.let { lastUsed ->
+                    Text(
+                        text = stringResource(R.string.profile_last_used, lastUsed),
+                        color = KeymapperTheme.TextSecondary.copy(alpha = 0.7f),
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
             }
 
-            if (!profile.isEnabled) {
-                Text(
-                    text = stringResource(R.string.profile_disabled_label),
-                    color = KeymapperTheme.Warning,
-                    fontSize = 11.sp
-                )
-            } else if (profile.isActive) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .background(
-                            KeymapperTheme.StopHighlight,
-                            RoundedCornerShape(6.dp)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .height(22.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!profile.isEnabled) {
                     Text(
-                        text = "SELECTED",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        text = stringResource(R.string.profile_disabled_label),
+                        color = KeymapperTheme.Warning,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Medium,
                     )
+                } else if (profile.isActive) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                KeymapperTheme.StopHighlight,
+                                RoundedCornerShape(6.dp),
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_selected_badge),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
 
@@ -348,45 +257,93 @@ private fun ProfileCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onLaunch) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Launch",
-                        tint = KeymapperTheme.Success,
-                        modifier = Modifier.size(20.dp)
-                    )
+                xtr.keymapper.ui.navigation.XtTooltip(
+                    text = stringResource(R.string.profile_launch_cd)
+                ) {
+                    IconButton(onClick = onLaunch) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = stringResource(R.string.profile_launch_cd),
+                            tint = KeymapperTheme.Success,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Menu",
-                        tint = KeymapperTheme.TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Box {
+                    xtr.keymapper.ui.navigation.XtTooltip(
+                        text = stringResource(R.string.profile_options_cd)
+                    ) {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = stringResource(R.string.profile_options_cd),
+                                tint = KeymapperTheme.TextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                    ) {
+                        ProfileMenuItem(
+                            label = stringResource(
+                                if (profile.isEnabled) R.string.disable_profile else R.string.enable_profile
+                            ),
+                            icon = if (profile.isEnabled) Icons.Default.Block else Icons.Default.CheckCircle,
+                            onClick = onToggleEnabled,
+                            dismiss = { showMenu = false },
+                        )
+                        ProfileMenuItem(
+                            label = stringResource(R.string.profile_menu_edit),
+                            icon = Icons.Default.Edit,
+                            onClick = onEdit,
+                            dismiss = { showMenu = false },
+                        )
+                        ProfileMenuItem(
+                            label = stringResource(R.string.profile_menu_rename),
+                            icon = Icons.Default.DriveFileRenameOutline,
+                            onClick = onRename,
+                            dismiss = { showMenu = false },
+                        )
+                        ProfileMenuItem(
+                            label = stringResource(R.string.profile_menu_change_app),
+                            icon = Icons.Default.Apps,
+                            onClick = onChangeApp,
+                            dismiss = { showMenu = false },
+                        )
+                        ProfileMenuItem(
+                            label = stringResource(R.string.profile_menu_stop),
+                            icon = Icons.Default.Stop,
+                            onClick = onStop,
+                            dismiss = { showMenu = false },
+                        )
+                        ProfileMenuItem(
+                            label = stringResource(R.string.profile_menu_launch),
+                            icon = Icons.Default.PlayArrow,
+                            onClick = onLaunch,
+                            dismiss = { showMenu = false },
+                        )
+                        ProfileMenuItem(
+                            label = stringResource(R.string.help),
+                            icon = Icons.AutoMirrored.Filled.HelpOutline,
+                            onClick = onHelp,
+                            dismiss = { showMenu = false },
+                        )
+                        ProfileMenuItem(
+                            label = stringResource(R.string.profile_menu_delete),
+                            icon = Icons.Default.Delete,
+                            onClick = onDelete,
+                            dismiss = { showMenu = false },
+                        )
+                    }
                 }
             }
         }
-    }
-
-    DropdownMenu(
-        expanded = showMenu,
-        onDismissRequest = { showMenu = false }
-    ) {
-        ProfileMenuItem(
-            stringResource(if (profile.isEnabled) R.string.disable_profile else R.string.enable_profile),
-            if (profile.isEnabled) Icons.Default.Block else Icons.Default.CheckCircle,
-            onToggleEnabled
-        ) { showMenu = false }
-        ProfileMenuItem("Edit Keymap", Icons.Default.Edit, onEdit) { showMenu = false }
-        ProfileMenuItem("Rename", Icons.Default.DriveFileRenameOutline, onRename) { showMenu = false }
-        ProfileMenuItem("Change App", Icons.Default.Apps, onChangeApp) { showMenu = false }
-        ProfileMenuItem("Stop", Icons.Default.Stop, onStop) { showMenu = false }
-        ProfileMenuItem("Launch App", Icons.Default.PlayArrow, onLaunch) { showMenu = false }
-        ProfileMenuItem("Help", Icons.AutoMirrored.Filled.HelpOutline, onHelp) { showMenu = false }
-        ProfileMenuItem("Delete Profile", Icons.Default.Delete, onDelete) { showMenu = false }
     }
 }
 
@@ -395,20 +352,26 @@ private fun ProfileMenuItem(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
-    dismiss: () -> Unit
+    dismiss: () -> Unit,
 ) {
     DropdownMenuItem(
         leadingIcon = {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = KeymapperTheme.TextSecondary
+                tint = KeymapperTheme.TextSecondary,
             )
         },
-        text = { Text(label, color = KeymapperTheme.TextPrimary) },
+        text = {
+            Text(
+                text = label,
+                color = KeymapperTheme.TextPrimary,
+                lineHeight = 18.sp,
+            )
+        },
         onClick = {
             onClick()
             dismiss()
-        }
+        },
     )
 }

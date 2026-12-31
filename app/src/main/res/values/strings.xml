@@ -198,4 +198,120 @@
     <string name="vd_no_profile_banner_message_default_fallback" tools:ignore="MissingTranslation">No app profile yet — using Default for now. Create a profile for this app, choose an existing one, or dismiss.</string>
     <string name="vd_no_profile_choose_action" tools:ignore="MissingTranslation">Choose existing</string>
     <string name="vd_no_profile_dismiss_action" tools:ignore="MissingTranslation">Not now</string>
+
+    <!-- Adaptive home UI & collapsible cards -->
+    <string name="virtual_desktop_status_enabled" tools:ignore="MissingTranslation">Enabled</string>
+    <string name="virtual_desktop_status_disabled" tools:ignore="MissingTranslation">Disabled</string>
+    <string name="virtual_desktop_status_unavailable" tools:ignore="MissingTranslation">Android 12+ required</string>
+    <string name="connected_hardware_title" tools:ignore="MissingTranslation">Connected Hardware</string>
+    <string name="connected_hardware_test_input" tools:ignore="MissingTranslation">Test Input</string>
+    <string name="connected_hardware_empty" tools:ignore="MissingTranslation">No devices connected</string>
+    <string name="connected_hardware_summary_none" tools:ignore="MissingTranslation">No devices</string>
+    <string name="connected_hardware_summary_count" tools:ignore="MissingTranslation">%d connected</string>
+    <string name="card_expand" tools:ignore="MissingTranslation">Expand section</string>
+    <string name="card_collapse" tools:ignore="MissingTranslation">Collapse section</string>
+    <string name="game_profiles_title" tools:ignore="MissingTranslation">Game Profiles</string>
+    <string name="no_profiles_yet" tools:ignore="MissingTranslation">No profiles yet</string>
+    <string name="no_profiles_hint" tools:ignore="MissingTranslation">Use Add Games to create a profile.</string>
+
+    <!-- Adaptive navigation destinations -->
+    <string name="nav_status" tools:ignore="MissingTranslation">Status</string>
+    <string name="nav_profiles" tools:ignore="MissingTranslation">Profiles</string>
+    <string name="nav_virtual_desktop" tools:ignore="MissingTranslation">Desktop</string>
+    <string name="nav_hardware" tools:ignore="MissingTranslation">Hardware</string>
+    <string name="nav_import_export" tools:ignore="MissingTranslation">Import/Export</string>
+    <string name="nav_logs" tools:ignore="MissingTranslation">Logs</string>
+    <string name="nav_settings" tools:ignore="MissingTranslation">Settings</string>
+    <string name="nav_help" tools:ignore="MissingTranslation">Help</string>
+    <string name="nav_open_menu" tools:ignore="MissingTranslation">Open navigation menu</string>
+    <string name="nav_status_active_short" tools:ignore="MissingTranslation">Active</string>
+    <string name="nav_status_inactive_short" tools:ignore="MissingTranslation">Inactive</string>
+    <string name="nav_status_section_primary" tools:ignore="MissingTranslation">Primary</string>
+    <string name="nav_status_section_tools" tools:ignore="MissingTranslation">Tools</string>
+
+    <!-- Status & Profile actions -->
+    <string name="status_title" tools:ignore="MissingTranslation">Service Status</string>
+    <string name="status_quick_summary" tools:ignore="MissingTranslation">Quick Summary</string>
+    <string name="status_input_mode_label" tools:ignore="MissingTranslation">Input Mode</string>
+    <string name="status_overlay_permission" tools:ignore="MissingTranslation">Overlay Permission</string>
+    <string name="status_permission_granted" tools:ignore="MissingTranslation">Granted</string>
+    <string name="status_permission_required" tools:ignore="MissingTranslation">Required</string>
+    <string name="status_shizuku_auth_required" tools:ignore="MissingTranslation">Shizuku authorization required</string>
+    <string name="status_overlay_required" tools:ignore="MissingTranslation">Overlay permission required</string>
+    <string name="status_fix_now" tools:ignore="MissingTranslation">Fix Now</string>
+    <string name="profile_keys_mapped" tools:ignore="MissingTranslation">%d keys mapped</string>
+    <string name="profile_last_used" tools:ignore="MissingTranslation">Last used: %1$s</string>
+    <string name="profile_selected_badge" tools:ignore="MissingTranslation">SELECTED</string>
+    <string name="profile_launch_cd" tools:ignore="MissingTranslation">Launch profile</string>
+    <string name="profile_options_cd" tools:ignore="MissingTranslation">Profile options</string>
+    <string name="profile_menu_edit" tools:ignore="MissingTranslation">Edit Keymap</string>
+    <string name="profile_menu_rename" tools:ignore="MissingTranslation">Rename</string>
+    <string name="profile_menu_change_app" tools:ignore="MissingTranslation">Change App</string>
+    <string name="profile_menu_stop" tools:ignore="MissingTranslation">Stop</string>
+    <string name="profile_menu_launch" tools:ignore="MissingTranslation">Launch App</string>
+    <string name="profile_menu_delete" tools:ignore="MissingTranslation">Delete Profile</string>
+    <string name="hardware_connected_badge" tools:ignore="MissingTranslation">Connected</string>
+    <string name="hardware_disconnected_badge" tools:ignore="MissingTranslation">Disconnected</string>
+
+    <!-- Settings screen -->
+    <string name="settings_section_general" tools:ignore="MissingTranslation">General</string>
+    <string name="settings_section_mouse" tools:ignore="MissingTranslation">Mouse &amp; Touchpad</string>
+    <string name="settings_section_tuning" tools:ignore="MissingTranslation">Timing &amp; Jitter</string>
+    <string name="settings_section_shortcuts" tools:ignore="MissingTranslation">Keyboard Shortcuts</string>
+    <string name="settings_auto_profile_desc" tools:ignore="MissingTranslation">Keep the currently selected profile instead of switching per app.</string>
+    <string name="settings_editor_overlay_desc" tools:ignore="MissingTranslation">Show the keymap editor in a floating overlay window.</string>
+    <string name="settings_show_controls_desc" tools:ignore="MissingTranslation">Display mapped key indicators over the screen while playing.</string>
+    <string name="settings_block_keyboard_desc" tools:ignore="MissingTranslation">Prevent raw keyboard events from reaching the active game.</string>
+    <string name="settings_mouse_aim_toggle" tools:ignore="MissingTranslation">Toggle Mouse Aim</string>
+    <string name="settings_mouse_aim_toggle_desc" tools:ignore="MissingTranslation">Press shortcut once to toggle instead of holding.</string>
+    <string name="settings_sensitivity_value" tools:ignore="MissingTranslation">%.2fx</string>
+    <string name="settings_opacity_value" tools:ignore="MissingTranslation">%d%%</string>
+    <string name="settings_ms_value" tools:ignore="MissingTranslation">%d ms</string>
+    <string name="settings_px_value" tools:ignore="MissingTranslation">%d px</string>
+    <string name="settings_shortcut_pause_resume" tools:ignore="MissingTranslation">Pause / Resume</string>
+    <string name="settings_shortcut_launch_editor" tools:ignore="MissingTranslation">Launch Editor</string>
+    <string name="settings_shortcut_switch_profile" tools:ignore="MissingTranslation">Switch Profile</string>
+    <string name="settings_shortcut_block_keyboard" tools:ignore="MissingTranslation">Block Keyboard</string>
+    <string name="settings_overlay_note" tools:ignore="MissingTranslation">Keymap editor overlay settings remain available inside the in-game editor.</string>
+
+    <!-- Logs screen -->
+    <string name="logs_status_active_label" tools:ignore="MissingTranslation">Active</string>
+    <string name="logs_status_access_needed_label" tools:ignore="MissingTranslation">Access Needed</string>
+    <string name="logs_status_unsupported_label" tools:ignore="MissingTranslation">Unsupported</string>
+    <string name="logs_status_unavailable_label" tools:ignore="MissingTranslation">Unavailable</string>
+    <string name="logs_directory_label" tools:ignore="MissingTranslation">Log directory</string>
+    <string name="logs_recent_files" tools:ignore="MissingTranslation">Recent session logs</string>
+    <string name="logs_empty" tools:ignore="MissingTranslation">No session log files found.</string>
+    <string name="logs_refresh" tools:ignore="MissingTranslation">Refresh</string>
+    <string name="logs_copy" tools:ignore="MissingTranslation">Copy</string>
+    <string name="logs_copied" tools:ignore="MissingTranslation">Log copied to clipboard</string>
+    <string name="logs_preview_title" tools:ignore="MissingTranslation">Log Preview</string>
+    <string name="logs_close" tools:ignore="MissingTranslation">Close</string>
+
+    <!-- Import / Export screen -->
+    <string name="import_export_clear_selection" tools:ignore="MissingTranslation">Clear</string>
+    <string name="import_export_selected_count" tools:ignore="MissingTranslation">%d selected</string>
+    <string name="import_export_empty_profiles" tools:ignore="MissingTranslation">No local profiles available to export.</string>
+    <string name="import_export_import_hint" tools:ignore="MissingTranslation">Import adds new profiles from a ZIP backup without overwriting existing local profiles.</string>
+    <string name="import_export_select_profiles_hint" tools:ignore="MissingTranslation">Select one or more profiles to export.</string>
+
+    <!-- Help screen -->
+    <string name="help_open_external" tools:ignore="MissingTranslation">Open in browser</string>
+    <string name="help_reload" tools:ignore="MissingTranslation">Reload</string>
+    <string name="help_preview_title" tools:ignore="MissingTranslation">XtMapper Documentation</string>
+    <string name="help_preview_subtitle" tools:ignore="MissingTranslation">Online guides, activation steps, shortcuts, and troubleshooting.</string>
+    <string name="help_docs_url" translatable="false">https://xtr126.github.io/XtMapper-docs/guides/about/</string>
+    <string name="help_quick_links" tools:ignore="MissingTranslation">Quick Topics</string>
+    <string name="help_topic_activation" tools:ignore="MissingTranslation">Activation &amp; Permissions</string>
+    <string name="help_topic_virtual_desktop" tools:ignore="MissingTranslation">Virtual Desktop</string>
+    <string name="help_topic_shortcuts" tools:ignore="MissingTranslation">Keyboard Shortcuts</string>
+    <string name="help_topic_logs" tools:ignore="MissingTranslation">Logs &amp; Diagnostics</string>
+
+    <!-- Tooltips & Keyboard Shortcut Helper -->
+    <string name="tooltip_add_games_shortcut" tools:ignore="MissingTranslation">Add Games (Ctrl+N)</string>
+    <string name="tooltip_toggle_service_shortcut" tools:ignore="MissingTranslation">Toggle Service (Ctrl+Shift+S)</string>
+    <string name="shortcut_group_navigation" tools:ignore="MissingTranslation">Navigation</string>
+    <string name="shortcut_group_actions" tools:ignore="MissingTranslation">Actions</string>
+    <string name="shortcut_add_profile" tools:ignore="MissingTranslation">Add Games</string>
+    <string name="shortcut_toggle_service" tools:ignore="MissingTranslation">Toggle Service</string>
 </resources>

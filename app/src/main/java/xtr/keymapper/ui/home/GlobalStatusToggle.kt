@@ -66,9 +66,7 @@ internal fun GlobalStatusToggle(
     )
 
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = KeymapperTheme.SurfaceElevated),
         elevation = CardDefaults.cardElevation(8.dp)
@@ -100,6 +98,7 @@ internal fun GlobalStatusToggle(
                 text = statusText,
                 color = statusColor,
                 fontSize = 18.sp,
+                lineHeight = 24.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -142,6 +141,7 @@ internal fun GlobalStatusToggle(
                     text = modeText,
                     color = KeymapperTheme.TextPrimary,
                     fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -174,7 +174,7 @@ internal fun GlobalStatusToggle(
             } else if (state.inputMode == KeymapConfig.MODE_SHIZUKU && !state.hasShizukuPermission) {
                 PermissionRow(
                     icon = Icons.Default.Warning,
-                    text = "Shizuku authorization required",
+                    text = stringResource(R.string.status_shizuku_auth_required),
                     onFixPermission = onFixPermission
                 )
             }
@@ -182,7 +182,7 @@ internal fun GlobalStatusToggle(
             if (!state.hasOverlayPermission) {
                 PermissionRow(
                     icon = Icons.Default.DragHandle,
-                    text = "Overlay permission required",
+                    text = stringResource(R.string.status_overlay_required),
                     onFixPermission = onFixPermission
                 )
             }
@@ -218,6 +218,7 @@ private fun PermissionRow(
             text = text,
             color = KeymapperTheme.Warning,
             fontSize = 13.sp,
+            lineHeight = 18.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f)
         )
@@ -227,7 +228,12 @@ private fun PermissionRow(
             colors = ButtonDefaults.buttonColors(containerColor = KeymapperTheme.Warning),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
         ) {
-            Text("Fix Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = stringResource(R.string.status_fix_now),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

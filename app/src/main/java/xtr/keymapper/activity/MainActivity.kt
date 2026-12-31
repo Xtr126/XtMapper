@@ -907,7 +907,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun openLogAccessSettings() {
+    internal fun openLogAccessSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val intents = listOf(
             Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:$packageName".toUri()),
@@ -926,7 +926,16 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, R.string.logs_settings_unavailable, Toast.LENGTH_LONG).show()
     }
 
-
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<android.view.KeyboardShortcutGroup>?,
+        menu: android.view.Menu?,
+        deviceId: Int,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && data != null) {
+            data.addAll(xtr.keymapper.ui.navigation.buildKeyboardShortcutGroups(this))
+        }
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+    }
 
     override fun onDestroy() {
         super.onDestroy()
