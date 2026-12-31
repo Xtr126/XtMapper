@@ -128,6 +128,7 @@ internal fun SettingsUiState.applyTo(config: KeymapConfig) {
     config.touchJitterSpread = touchJitterSpread.coerceIn(1f, 50f)
     config.swipeDelayMs = swipeDelayMs.coerceIn(0, 200)
     config.shiftTransitionMs = shiftTransitionMs.coerceIn(0, 500)
+    config.applySharedPrefs()
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
