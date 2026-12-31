@@ -12,10 +12,10 @@ class AdaptiveNavigationPolicyTest {
         XtDestination.Status,
         XtDestination.Profiles,
         XtDestination.VirtualDesktop,
-        XtDestination.Hardware,
+        XtDestination.Settings,
         XtDestination.ImportExport,
         XtDestination.Logs,
-        XtDestination.Settings,
+        XtDestination.Hardware,
         XtDestination.Help,
     )
 
@@ -23,7 +23,7 @@ class AdaptiveNavigationPolicyTest {
         XtDestination.Status,
         XtDestination.Profiles,
         XtDestination.VirtualDesktop,
-        XtDestination.Hardware,
+        XtDestination.Settings,
     )
 
     @Test

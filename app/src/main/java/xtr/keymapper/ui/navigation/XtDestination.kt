@@ -46,10 +46,10 @@ sealed interface XtDestination : NavKey {
             Status,
             Profiles,
             VirtualDesktop,
-            Hardware,
+            Settings,
             ImportExport,
             Logs,
-            Settings,
+            Hardware,
             Help,
         )
 
@@ -57,13 +57,13 @@ sealed interface XtDestination : NavKey {
             Status,
             Profiles,
             VirtualDesktop,
-            Hardware,
+            Settings,
         )
 
         val secondaryDrawerDestinations: List<XtDestination> = listOf(
             ImportExport,
             Logs,
-            Settings,
+            Hardware,
             Help,
         )
 
@@ -104,10 +104,10 @@ internal val XtDestination.shortcutHint: String
         XtDestination.Status -> "Ctrl+1"
         XtDestination.Profiles -> "Ctrl+2"
         XtDestination.VirtualDesktop -> "Ctrl+3"
-        XtDestination.Hardware -> "Ctrl+4"
+        XtDestination.Settings -> "Ctrl+4"
         XtDestination.ImportExport -> "Ctrl+5"
         XtDestination.Logs -> "Ctrl+6"
-        XtDestination.Settings -> "Ctrl+7"
+        XtDestination.Hardware -> "Ctrl+7"
         XtDestination.Help -> "Ctrl+8 / F1"
     }
 
