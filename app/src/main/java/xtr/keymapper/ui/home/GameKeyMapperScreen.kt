@@ -76,6 +76,7 @@ internal fun KeymapperApp(
     onStopService: () -> Unit = {},
     onAddProfile: () -> Unit = {},
     onToggleOverlay: () -> Unit = {},
+    onRegisterShortcutHandler: (((xtr.keymapper.ui.navigation.XtShortcutAction) -> Boolean)?) -> Unit = {},
 ) {
     KeymapperMaterialTheme {
         AdaptiveNavShell(
@@ -83,6 +84,7 @@ internal fun KeymapperApp(
             initialDestination = initialDestination,
             onToggleServiceShortcut = onToggleService,
             onAddProfileShortcut = onAddProfile,
+            onRegisterShortcutHandler = onRegisterShortcutHandler,
         ) { destination, onOpenDrawer, navigateTo ->
             val onStatusClick = { navigateTo(XtDestination.Status) }
             when (destination) {
@@ -345,6 +347,9 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
         onToggleOverlay = {
             activity.toggleOverlayFromCompose()
             refresh()
+        },
+        onRegisterShortcutHandler = { handler ->
+            activity.shortcutActionHandler = handler
         },
     )
 }

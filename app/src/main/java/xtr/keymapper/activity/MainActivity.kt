@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     internal var overlayPermissionRequester: ((onGranted: (() -> Unit)?) -> Unit)? = null
     internal var pointerServiceStarter: ((Intent) -> Unit)? = null
     internal var alertDialogShownListener: ((AlertDialog) -> Unit)? = null
+    internal var shortcutActionHandler: ((xtr.keymapper.ui.navigation.XtShortcutAction) -> Boolean)? = null
 
     companion object {
         const val SHELL_INIT = "shell"
@@ -924,6 +925,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
         Toast.makeText(this, R.string.logs_settings_unavailable, Toast.LENGTH_LONG).show()
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val isTextInputFocused = currentFocus?.onCheckIsTextEditor() == true
+        val action = xtr.keymapper.ui.navigation.resolveAndroidKeyEventShortcut(
+            event = event,
+            isTextInputFocused = isTextInputFocused,
+        )
+        if (action != null && shortcutActionHandler?.invoke(action) == true) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onProvideKeyboardShortcuts(

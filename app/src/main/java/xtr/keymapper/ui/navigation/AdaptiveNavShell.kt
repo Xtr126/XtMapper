@@ -41,12 +41,14 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +75,7 @@ internal fun AdaptiveNavShell(
     onToggleServiceShortcut: () -> Unit = {},
     onAddProfileShortcut: () -> Unit = {},
     onServiceStatusPillClick: () -> Unit = {},
+    onRegisterShortcutHandler: (((XtShortcutAction) -> Boolean)?) -> Unit = {},
     rootModifier: Modifier = Modifier,
     backStack: NavBackStack<NavKey> = rememberNavBackStack(initialDestination),
     destinationContent: @Composable (
@@ -118,6 +121,24 @@ internal fun AdaptiveNavShell(
             backStack.add(target)
         }
     }
+
+    val handleShortcutAction: (XtShortcutAction) -> Boolean = { action ->
+        when (action) {
+            is XtShortcutAction.Navigate -> navigateTo(action.destination)
+            XtShortcutAction.AddProfile -> onAddProfileShortcut()
+            XtShortcutAction.ToggleService -> onToggleServiceShortcut()
+        }
+        true
+    }
+
+    DisposableEffect(onRegisterShortcutHandler, currentDestination) {
+        onRegisterShortcutHandler(handleShortcutAction)
+        onDispose {
+            onRegisterShortcutHandler(null)
+        }
+    }
+
+    val view = LocalView.current
 
     val openDrawerCallback: (() -> Unit)? = if (AdaptiveNavigationPolicy.usesModalDrawer(navLayout)) {
         { scope.launch { drawerState.open() } }
@@ -195,13 +216,8 @@ internal fun AdaptiveNavShell(
         modifier = rootModifier
             .fillMaxSize()
             .xtKeyboardShortcuts(
-                onAction = { action ->
-                    when (action) {
-                        is XtShortcutAction.Navigate -> navigateTo(action.destination)
-                        XtShortcutAction.AddProfile -> onAddProfileShortcut()
-                        XtShortcutAction.ToggleService -> onToggleServiceShortcut()
-                    }
-                }
+                onAction = { action -> handleShortcutAction(action) },
+                isTextInputFocused = { view.findFocus()?.onCheckIsTextEditor() == true },
             )
     ) {
         if (AdaptiveNavigationPolicy.usesModalDrawer(navLayout)) {

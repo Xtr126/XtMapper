@@ -163,6 +163,44 @@ internal fun Key.toXtShortcutKey(): XtShortcutKey? = when (this) {
 }
 
 /**
+ * Maps an Android [KeyEvent] keyCode to its corresponding [XtShortcutKey], or `null` if not a shortcut key.
+ */
+fun keyCodeToXtShortcutKey(keyCode: Int): XtShortcutKey? = when (keyCode) {
+    KeyEvent.KEYCODE_1 -> XtShortcutKey.DIGIT_1
+    KeyEvent.KEYCODE_2 -> XtShortcutKey.DIGIT_2
+    KeyEvent.KEYCODE_3 -> XtShortcutKey.DIGIT_3
+    KeyEvent.KEYCODE_4 -> XtShortcutKey.DIGIT_4
+    KeyEvent.KEYCODE_5 -> XtShortcutKey.DIGIT_5
+    KeyEvent.KEYCODE_6 -> XtShortcutKey.DIGIT_6
+    KeyEvent.KEYCODE_7 -> XtShortcutKey.DIGIT_7
+    KeyEvent.KEYCODE_8 -> XtShortcutKey.DIGIT_8
+    KeyEvent.KEYCODE_N -> XtShortcutKey.N
+    KeyEvent.KEYCODE_S -> XtShortcutKey.S
+    KeyEvent.KEYCODE_SLASH -> XtShortcutKey.SLASH
+    KeyEvent.KEYCODE_F1 -> XtShortcutKey.F1
+    else -> null
+}
+
+/**
+ * Resolves an Android [KeyEvent] to an [XtShortcutAction], or `null` if unhandled.
+ */
+fun resolveAndroidKeyEventShortcut(
+    event: KeyEvent,
+    isTextInputFocused: Boolean = false,
+): XtShortcutAction? {
+    if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+        return null
+    }
+    return resolveShortcutAction(
+        key = keyCodeToXtShortcutKey(event.keyCode),
+        isCtrlPressed = event.isCtrlPressed,
+        isShiftPressed = event.isShiftPressed,
+        isAltPressed = event.isAltPressed,
+        isTextInputFocused = isTextInputFocused,
+    )
+}
+
+/**
  * Installs preview key handling for global navigation and action shortcuts.
  *
  * Only non-repeating [KeyEventType.KeyDown] events matching [resolveShortcutAction] are consumed.
