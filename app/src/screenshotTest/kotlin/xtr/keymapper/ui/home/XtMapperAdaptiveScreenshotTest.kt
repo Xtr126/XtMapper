@@ -234,3 +234,23 @@ fun CompactModalDrawerOpenPreview() {
         }
     }
 }
+
+@PreviewTest
+@Preview(
+    name = "Profiles600dpLargeFontDisabledProfile",
+    widthDp = 600,
+    heightDp = 800,
+    fontScale = 1.5f,
+    showBackground = true,
+)
+@Composable
+fun Profiles600dpLargeFontDisabledProfilePreview() {
+    KeymapperMaterialTheme {
+        AdaptiveNavShell(
+            isServiceActive = sampleAppState.isServiceActive,
+            initialDestination = XtDestination.Profiles,
+        ) { destination, onOpenDrawer, _ ->
+            PreviewDestinationContent(destination = destination, onOpenDrawer = onOpenDrawer)
+        }
+    }
+}

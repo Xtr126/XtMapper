@@ -136,7 +136,12 @@ internal fun AdaptiveNavShell(
 
     val handleShortcutAction: (XtShortcutAction) -> Boolean = { action ->
         when (action) {
-            is XtShortcutAction.Navigate -> navigateTo(action.destination)
+            is XtShortcutAction.Navigate -> {
+                if (drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) {
+                    scope.launch { drawerState.close() }
+                }
+                navigateTo(action.destination)
+            }
             XtShortcutAction.AddProfile -> currentOnAddProfileShortcut()
             XtShortcutAction.ToggleService -> currentOnToggleServiceShortcut()
         }
@@ -238,10 +243,11 @@ internal fun AdaptiveNavShell(
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = usesModalDrawer && currentDestination != XtDestination.Help,
+            gesturesEnabled = usesModalDrawer && (drawerState.isOpen || currentDestination != XtDestination.Help),
             drawerContent = {
                 if (usesModalDrawer) {
                     ModalDrawerSheet(
+                        drawerState = drawerState,
                         drawerContainerColor = KeymapperTheme.Surface,
                         drawerContentColor = KeymapperTheme.TextPrimary,
                     ) {
