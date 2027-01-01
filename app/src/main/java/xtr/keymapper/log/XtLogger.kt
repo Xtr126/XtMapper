@@ -12,7 +12,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicBoolean
 
 object XtLogger {
 
@@ -25,10 +24,18 @@ object XtLogger {
     private val systemClock: Clock = Clock.systemDefaultZone()
 
     private val initLock = Any()
+    private val fileLoggingLock = Any()
     private val fileLoggingExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "xtlogger-file-logging").apply { isDaemon = true }
     }
-    private val fileLoggingRequestPending = AtomicBoolean(false)
+    private var fileLoggingRequestPending = false
+    private val pendingFileLoggingCallbacks = mutableListOf<() -> Unit>()
+
+    @Volatile
+    internal var hasAllFilesAccessOverride: (() -> Boolean)? = null
+
+    @Volatile
+    internal var enableFileLoggingAction: () -> Unit = ::enableFileLogging
 
     @Volatile
     private var pipeline: LoggingPipeline? = null
@@ -174,32 +181,54 @@ object XtLogger {
 
     /**
      * Requests file-logging initialization without blocking the caller.
-     * Requests from repeated Activity resumes are coalesced and serialized.
+     * Requests from repeated Activity resumes are coalesced and serialized,
+     * notifying all coalesced callers' completion callbacks once finished.
      */
     @JvmStatic
     @JvmOverloads
     fun enableFileLoggingAsync(onComplete: (() -> Unit)? = null) {
-        if (!hasAllFilesAccess() || isFileSinkAvailable ||
-            !fileLoggingRequestPending.compareAndSet(false, true)
-        ) return
+        if (!hasAllFilesAccess() || isFileSinkAvailable) return
+
+        val shouldSchedule: Boolean
+        synchronized(fileLoggingLock) {
+            if (isFileSinkAvailable) return
+            if (onComplete != null) {
+                pendingFileLoggingCallbacks.add(onComplete)
+            }
+            shouldSchedule = !fileLoggingRequestPending
+            if (shouldSchedule) {
+                fileLoggingRequestPending = true
+            }
+        }
+        if (!shouldSchedule) return
 
         try {
             fileLoggingExecutor.execute {
                 try {
-                    enableFileLogging()
+                    enableFileLoggingAction()
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to enable file logging in background", e)
                 } finally {
-                    fileLoggingRequestPending.set(false)
-                    runCatching { onComplete?.invoke() }
+                    for (callback in drainFileLoggingCallbacks()) {
+                        runCatching { callback.invoke() }
+                    }
                 }
             }
         } catch (e: RejectedExecutionException) {
-            fileLoggingRequestPending.set(false)
             Log.e(TAG, "File logging executor rejected initialization", e)
-            runCatching { onComplete?.invoke() }
+            for (callback in drainFileLoggingCallbacks()) {
+                runCatching { callback.invoke() }
+            }
         }
     }
+
+    private fun drainFileLoggingCallbacks(): List<() -> Unit> =
+        synchronized(fileLoggingLock) {
+            fileLoggingRequestPending = false
+            pendingFileLoggingCallbacks.toList().also {
+                pendingFileLoggingCallbacks.clear()
+            }
+        }
 
     private fun rebuildAppPipeline(store: LogStore) {
         synchronized(initLock) {
@@ -218,8 +247,9 @@ object XtLogger {
     }
 
     private fun hasAllFilesAccess(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            android.os.Environment.isExternalStorageManager()
+        hasAllFilesAccessOverride?.invoke()
+            ?: (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                android.os.Environment.isExternalStorageManager())
 
     private fun storeForAppProcess(context: Context): LogStore? {
         if (!hasAllFilesAccess()) return null

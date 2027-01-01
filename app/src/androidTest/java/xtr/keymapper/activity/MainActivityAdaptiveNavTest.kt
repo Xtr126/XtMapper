@@ -1,6 +1,7 @@
 package xtr.keymapper.activity
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
@@ -16,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import xtr.keymapper.R
+import xtr.keymapper.TouchPointer
 import xtr.keymapper.keymap.KeymapConfig
 import xtr.keymapper.keymap.KeymapProfiles
 import xtr.keymapper.ui.home.destinations.SettingsUiState
@@ -27,35 +29,55 @@ import xtr.keymapper.ui.home.destinations.writeZipBytesToUri
 import xtr.keymapper.ui.navigation.XtDestination
 import xtr.keymapper.ui.navigation.XtShortcutAction
 import java.io.File
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class MainActivityAdaptiveNavTest {
-    private companion object {
-        const val EXPORT_PROFILE = "__inst_test_export__"
-        const val EXISTING_PROFILE = "__inst_test_existing__"
-    }
-
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
+    private fun snapshotPrefs(name: String): Pair<SharedPreferences, Map<String, Any?>> {
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        val snapshot = prefs.all.mapValues { (_, value) ->
+            if (value is Set<*>) value.filterIsInstance<String>().toSet() else value
+        }
+        return prefs to snapshot
+    }
+
+    private fun restorePrefs(prefs: SharedPreferences, snapshot: Map<String, Any?>) {
+        prefs.edit().clear().apply {
+            for ((key, value) in snapshot) when (value) {
+                is Boolean -> putBoolean(key, value)
+                is Float -> putFloat(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is String -> putString(key, value)
+                is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }.commit()
+    }
+
     @Test
     fun profilesZipExportImportRoundTripRestoresMissingWithoutOverwritingExisting() {
+        val (profilesPrefs, savedProfiles) = snapshotPrefs("profiles")
         val profiles = KeymapProfiles(context)
+        val runId = UUID.randomUUID().toString()
+        val exportProfile = "__inst_test_export_${runId}__"
+        val existingProfile = "__inst_test_existing_${runId}__"
         val tempZipFile = File.createTempFile("xtmapper_inst_profiles_", ".zip", context.cacheDir)
         val zipUri = Uri.fromFile(tempZipFile)
 
-        // Ensure clean slate before starting
-        profiles.deleteProfile(EXPORT_PROFILE)
-        profiles.deleteProfile(EXISTING_PROFILE)
-
         try {
+            assertFalse(profiles.profileExists(exportProfile))
+            assertFalse(profiles.profileExists(existingProfile))
+
             val exportPackage = "com.example.inst.export"
             val existingOriginalPackage = "com.example.inst.existing.original"
             val existingMutatedPackage = "com.example.inst.existing.mutated"
 
             assertTrue(
                 profiles.saveProfile(
-                    profileName = EXPORT_PROFILE,
+                    profileName = exportProfile,
                     lines = arrayListOf("KEY_A 120.0 240.0 0.0", "KEY_B 320.0 480.0 0.0"),
                     packageName = exportPackage,
                     enabled = true,
@@ -65,7 +87,7 @@ class MainActivityAdaptiveNavTest {
             )
             assertTrue(
                 profiles.saveProfile(
-                    profileName = EXISTING_PROFILE,
+                    profileName = existingProfile,
                     lines = arrayListOf("KEY_X 100.0 200.0 0.0"),
                     packageName = existingOriginalPackage,
                     enabled = true,
@@ -74,18 +96,18 @@ class MainActivityAdaptiveNavTest {
                 )
             )
 
-            val zipBytes = buildProfilesZipBytes(context, listOf(EXPORT_PROFILE, EXISTING_PROFILE))
+            val zipBytes = buildProfilesZipBytes(context, listOf(exportProfile, existingProfile))
             assertNotNull("Expected non-null ZIP bytes from export", zipBytes)
             assertTrue("Expected non-empty ZIP bytes", zipBytes!!.isNotEmpty())
             assertTrue("Expected ZIP bytes to write to file URI", writeZipBytesToUri(context, zipUri, zipBytes))
 
             // Delete the first profile and mutate the second profile locally before importing
-            profiles.deleteProfile(EXPORT_PROFILE)
-            assertFalse(profiles.profileExists(EXPORT_PROFILE))
+            profiles.deleteProfile(exportProfile)
+            assertFalse(profiles.profileExists(exportProfile))
 
             assertTrue(
                 profiles.saveProfile(
-                    profileName = EXISTING_PROFILE,
+                    profileName = existingProfile,
                     lines = arrayListOf("KEY_Z 555.0 666.0 0.0"),
                     packageName = existingMutatedPackage,
                     enabled = true,
@@ -97,13 +119,13 @@ class MainActivityAdaptiveNavTest {
             val importedCount = importProfilesFromZipUri(context, zipUri)
             assertEquals("Only the missing profile should be imported", 1, importedCount)
 
-            assertTrue(profiles.profileExists(EXPORT_PROFILE))
-            val restoredExport = profiles.getProfile(EXPORT_PROFILE, false)
+            assertTrue(profiles.profileExists(exportProfile))
+            val restoredExport = profiles.getProfile(exportProfile, false)
             assertEquals(exportPackage, restoredExport.packageName)
             assertEquals(setOf("KEY_A", "KEY_B"), restoredExport.keys.map { it.code }.toSet())
             assertEquals(2, restoredExport.mappedKeyCount())
 
-            val localExisting = profiles.getProfile(EXISTING_PROFILE, false)
+            val localExisting = profiles.getProfile(existingProfile, false)
             assertEquals(
                 "Existing local profile must not be overwritten by import",
                 existingMutatedPackage,
@@ -111,16 +133,14 @@ class MainActivityAdaptiveNavTest {
             )
             assertEquals(setOf("KEY_Z"), localExisting.keys.map { it.code }.toSet())
         } finally {
-            profiles.deleteProfile(EXPORT_PROFILE)
-            profiles.deleteProfile(EXISTING_PROFILE)
+            restorePrefs(profilesPrefs, savedProfiles)
             tempZipFile.delete()
         }
     }
 
     @Test
     fun settingsUiStateApplyToPersistsAcrossKeymapConfigInstances() {
-        val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        val savedSettings = settingsPrefs.all.toMap()
+        val (settingsPrefs, savedSettings) = snapshotPrefs("settings")
 
         try {
             val config = KeymapConfig(context)
@@ -194,22 +214,18 @@ class MainActivityAdaptiveNavTest {
             }
             assertEquals(expectedState, reloaded.toSettingsUiState())
         } finally {
-            settingsPrefs.edit().clear().apply {
-                for ((key, value) in savedSettings) when (value) {
-                    is Boolean -> putBoolean(key, value)
-                    is Float -> putFloat(key, value)
-                    is Int -> putInt(key, value)
-                    is Long -> putLong(key, value)
-                    is String -> putString(key, value)
-                    is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
-                }
-            }.commit()
+            restorePrefs(settingsPrefs, savedSettings)
         }
     }
 
     @Test
     fun mainActivityProvidesKeyboardShortcutsAndGuardsEditTextFocus() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        val (profilesPrefs, savedProfiles) = snapshotPrefs("profiles")
+        val (settingsPrefs, savedSettings) = snapshotPrefs("settings")
+        val savedSelectedProfile = TouchPointer.currentSelectedProfile
+
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val groups = mutableListOf<KeyboardShortcutGroup>()
                 activity.onProvideKeyboardShortcuts(groups, null, -1)
@@ -301,6 +317,11 @@ class MainActivityAdaptiveNavTest {
                     activity.shortcutActionHandler = originalHandler
                 }
             }
+        }
+        } finally {
+            TouchPointer.currentSelectedProfile = savedSelectedProfile
+            restorePrefs(profilesPrefs, savedProfiles)
+            restorePrefs(settingsPrefs, savedSettings)
         }
     }
 }
