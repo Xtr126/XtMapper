@@ -215,7 +215,7 @@
     <string name="no_profiles_hint" tools:ignore="MissingTranslation">Use Add Games to create a profile.</string>
 
     <!-- Adaptive navigation destinations -->
-    <string name="nav_status" tools:ignore="MissingTranslation">Status</string>
+    <string name="nav_status" tools:ignore="MissingTranslation">Home</string>
     <string name="nav_profiles" tools:ignore="MissingTranslation">Profiles</string>
     <string name="nav_virtual_desktop" tools:ignore="MissingTranslation">Desktop</string>
     <string name="nav_hardware" tools:ignore="MissingTranslation">Hardware</string>
@@ -230,8 +230,8 @@
     <string name="nav_status_section_tools" tools:ignore="MissingTranslation">Tools</string>
 
     <!-- Status & Profile actions -->
-    <string name="status_title" tools:ignore="MissingTranslation">Service Status</string>
-    <string name="status_quick_summary" tools:ignore="MissingTranslation">Quick Summary</string>
+    <string name="status_title" tools:ignore="MissingTranslation">Home</string>
+    <string name="status_quick_summary" tools:ignore="MissingTranslation">Environment</string>
     <string name="status_input_mode_label" tools:ignore="MissingTranslation">Input Mode</string>
     <string name="status_overlay_permission" tools:ignore="MissingTranslation">Overlay Permission</string>
     <string name="status_permission_granted" tools:ignore="MissingTranslation">Granted</string>
@@ -335,7 +335,7 @@
 
     <!-- Tooltips & Keyboard Shortcut Helper -->
     <string name="tooltip_add_games_shortcut" tools:ignore="MissingTranslation">Add Games (Ctrl+N)</string>
-    <string name="tooltip_open_service_status" tools:ignore="MissingTranslation">Open service status</string>
+    <string name="tooltip_open_service_status" tools:ignore="MissingTranslation">Open Home</string>
     <string name="tooltip_toggle_service_shortcut" tools:ignore="MissingTranslation">Toggle Service (Ctrl+Shift+S)</string>
     <string name="shortcut_group_navigation" tools:ignore="MissingTranslation">Navigation</string>
     <string name="shortcut_group_actions" tools:ignore="MissingTranslation">Actions</string>

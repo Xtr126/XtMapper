@@ -3,7 +3,7 @@ package xtr.keymapper.ui.navigation
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.ImportExport
@@ -86,7 +86,7 @@ internal val XtDestination.labelRes: Int
 
 internal val XtDestination.icon: ImageVector
     get() = when (this) {
-        XtDestination.Status -> Icons.Default.CheckCircle
+        XtDestination.Status -> Icons.Default.Home
         XtDestination.Profiles -> Icons.Default.Gamepad
         XtDestination.VirtualDesktop -> Icons.Default.DesktopWindows
         XtDestination.Hardware -> Icons.Default.Usb

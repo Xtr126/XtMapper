@@ -38,7 +38,6 @@ import xtr.keymapper.activity.inputModeLabel
 import xtr.keymapper.ui.home.AppState
 import xtr.keymapper.ui.home.GlobalStatusToggle
 import xtr.keymapper.ui.home.KeymapperTheme
-import xtr.keymapper.ui.navigation.ServiceStatusPill
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,15 +75,6 @@ internal fun StatusScreen(
                                 )
                             }
                         }
-                    }
-                },
-                actions = {
-                    if (onOpenDrawer != null) {
-                        ServiceStatusPill(
-                            isServiceActive = state.isServiceActive,
-                            modifier = Modifier.padding(end = 12.dp),
-                            onClick = onServiceStatusClick,
-                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
