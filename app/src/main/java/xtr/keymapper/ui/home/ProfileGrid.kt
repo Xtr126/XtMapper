@@ -221,7 +221,7 @@ internal fun ProfileCard(
             Box(
                 modifier = Modifier
                     .padding(top = 6.dp)
-                    .height(22.dp),
+                    .heightIn(min = 22.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!profile.isEnabled) {
