@@ -238,7 +238,7 @@ internal fun AdaptiveNavShell(
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = usesModalDrawer,
+            gesturesEnabled = usesModalDrawer && currentDestination != XtDestination.Help,
             drawerContent = {
                 if (usesModalDrawer) {
                     ModalDrawerSheet(

@@ -1,6 +1,7 @@
 package xtr.keymapper.ui.home.destinations
 
 import android.annotation.SuppressLint
+import android.view.MotionEvent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -49,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -63,7 +63,7 @@ import xtr.keymapper.R
 import xtr.keymapper.ui.home.KeymapperTheme
 import xtr.keymapper.ui.navigation.ServiceStatusPill
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun HelpScreen(
@@ -74,14 +74,11 @@ internal fun HelpScreen(
     onServiceStatusClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val isInspectionMode = LocalInspectionMode.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.fillMaxSize(),
         containerColor = KeymapperTheme.Background,
         topBar = {
             TopAppBar(
@@ -137,7 +134,6 @@ internal fun HelpScreen(
                     scrolledContainerColor = KeymapperTheme.Surface,
                     titleContentColor = KeymapperTheme.TextPrimary,
                 ),
-                scrollBehavior = scrollBehavior,
             )
         },
     ) { innerPadding ->
@@ -192,6 +188,18 @@ internal fun HelpScreen(
                             javaScriptEnabled = true
                             javaScriptCanOpenWindowsAutomatically = true
                             domStorageEnabled = true
+                        }
+
+                        setOnTouchListener { v, event ->
+                            when (event.actionMasked) {
+                                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                                }
+                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                                }
+                            }
+                            false
                         }
 
                         tag = docsUrl
