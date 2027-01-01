@@ -177,7 +177,8 @@ object XtLogger {
      * Requests from repeated Activity resumes are coalesced and serialized.
      */
     @JvmStatic
-    fun enableFileLoggingAsync() {
+    @JvmOverloads
+    fun enableFileLoggingAsync(onComplete: (() -> Unit)? = null) {
         if (!hasAllFilesAccess() || isFileSinkAvailable ||
             !fileLoggingRequestPending.compareAndSet(false, true)
         ) return
@@ -190,11 +191,13 @@ object XtLogger {
                     Log.e(TAG, "Failed to enable file logging in background", e)
                 } finally {
                     fileLoggingRequestPending.set(false)
+                    runCatching { onComplete?.invoke() }
                 }
             }
         } catch (e: RejectedExecutionException) {
             fileLoggingRequestPending.set(false)
             Log.e(TAG, "File logging executor rejected initialization", e)
+            runCatching { onComplete?.invoke() }
         }
     }
 

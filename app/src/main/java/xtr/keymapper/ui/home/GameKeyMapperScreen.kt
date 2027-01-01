@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,8 @@ internal fun KeymapperApp(
     onRefreshLogs: () -> Unit = {},
     onSelectLogFile: (xtr.keymapper.log.LogFileInfo) -> Unit = {},
     onDismissLogPreview: () -> Unit = {},
+    onCopyLogFile: (xtr.keymapper.log.LogFileInfo) -> Unit = {},
+    onShareLogFile: (xtr.keymapper.log.LogFileInfo) -> Unit = {},
     onCopyLogText: (String) -> Unit = {},
     onShareLogText: (String, String) -> Unit = { _, _ -> },
     onExportProfilesZip: (List<String>) -> ByteArray? = { null },
@@ -169,6 +172,8 @@ internal fun KeymapperApp(
                         onRefresh = onRefreshLogs,
                         onSelectFile = onSelectLogFile,
                         onDismissPreview = onDismissLogPreview,
+                        onCopyFile = onCopyLogFile,
+                        onShareFile = onShareLogFile,
                         onCopyText = onCopyLogText,
                         onShareText = onShareLogText,
                         onOpenDrawer = onOpenDrawer,
@@ -200,6 +205,17 @@ internal fun KeymapperApp(
     }
 }
 
+internal const val MAX_CLIPBOARD_LOG_CHARS = 100_000
+private const val LOG_PREVIEW_MAX_LINES = 200
+
+internal fun truncateForClipboard(
+    text: String,
+    maxChars: Int = MAX_CLIPBOARD_LOG_CHARS,
+): Pair<String, Boolean> {
+    if (text.length <= maxChars) return text to false
+    return text.takeLast(maxChars) to true
+}
+
 // ============ REAL ACTIVITY HOST ============
 
 @Composable
@@ -220,10 +236,77 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
     }
 
     fun refreshLogs() {
-        logsState = loadLogsUiState()
+        val updated = loadLogsUiState()
+        val selectedName = logsState.selectedFileName
+        logsState = if (selectedName != null && updated.files.any { it.name == selectedName }) {
+            updated.copy(
+                selectedFileName = selectedName,
+                previewLines = logsState.previewLines,
+            )
+        } else {
+            updated
+        }
     }
 
+    LaunchedEffect(activity.logsRevision.intValue) {
+        refreshLogs()
+    }
+
+    fun commitSettings(updated: SettingsUiState) {
+        settingsState = updated
+        val config = KeymapConfig(activity)
+        updated.applyTo(config)
+        config.applySharedPrefs()
+        RemoteServiceHelper.reloadKeymap(activity)
+    }
+
+    fun readLogTailLines(file: xtr.keymapper.log.LogFileInfo): List<String> = runCatching {
+        FileSystemLogStore(XtLogger.canonicalDirectory()).readTail(file.name, LOG_PREVIEW_MAX_LINES)
+    }.getOrDefault(emptyList())
+
+    fun readLogContentForAction(file: xtr.keymapper.log.LogFileInfo): String =
+        if (logsState.selectedFileName == file.name && logsState.previewLines.isNotEmpty()) {
+            logsState.previewLines.joinToString("\n")
+        } else {
+            readLogTailLines(file).joinToString("\n")
+        }
+
     val copiedToast = stringResource(R.string.logs_copied)
+    val copiedTruncatedToast = stringResource(R.string.logs_copied_truncated)
+    val copyFailedToast = stringResource(R.string.logs_copy_failed)
+    val shareFailedToast = stringResource(R.string.logs_share_failed)
+
+    fun copyLogText(text: String) {
+        val (safeText, wasTruncated) = truncateForClipboard(text)
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (clipboard == null) {
+            Toast.makeText(activity, copyFailedToast, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val copied = runCatching {
+            clipboard.setPrimaryClip(ClipData.newPlainText("XtMapper Log", safeText))
+        }.isSuccess
+        val message = when {
+            !copied -> copyFailedToast
+            wasTruncated -> copiedTruncatedToast
+            else -> copiedToast
+        }
+        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun shareLogText(title: String, text: String) {
+        val (safeText, _) = truncateForClipboard(text)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, safeText)
+        }
+        runCatching {
+            activity.startActivity(Intent.createChooser(shareIntent, title))
+        }.onFailure {
+            Toast.makeText(activity, shareFailedToast, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     KeymapperApp(
         state = state.value.copy(
@@ -232,11 +315,7 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
             waydroidCaptureEnabled = RemoteServiceHelper.isWaydroidShellCaptureEnabled,
         ),
         settingsState = settingsState,
-        onSettingsStateChange = { updated ->
-            settingsState = updated
-            val config = KeymapConfig(activity)
-            updated.applyTo(config)
-        },
+        onSettingsStateChange = ::commitSettings,
         logsState = logsState,
         onGrantLogsAccess = {
             activity.openLogAccessSettings()
@@ -245,32 +324,22 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
             refreshLogs()
         },
         onSelectLogFile = { file ->
-            val lines = runCatching {
-                FileSystemLogStore(XtLogger.canonicalDirectory()).readTail(file.name, 200)
-            }.getOrDefault(emptyList())
             logsState = logsState.copy(
                 selectedFileName = file.name,
-                previewLines = lines,
+                previewLines = readLogTailLines(file),
             )
         },
         onDismissLogPreview = {
             logsState = logsState.copy(selectedFileName = null, previewLines = emptyList())
         },
-        onCopyLogText = { text ->
-            val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("XtMapper Log", text))
-            Toast.makeText(activity, copiedToast, Toast.LENGTH_SHORT).show()
+        onCopyLogFile = { file ->
+            copyLogText(readLogContentForAction(file))
         },
-        onShareLogText = { title, text ->
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, title)
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            runCatching {
-                activity.startActivity(Intent.createChooser(shareIntent, title))
-            }
+        onShareLogFile = { file ->
+            shareLogText(file.name, readLogContentForAction(file))
         },
+        onCopyLogText = ::copyLogText,
+        onShareLogText = ::shareLogText,
         onExportProfilesZip = { names ->
             buildProfilesZipBytes(activity, names)
         },

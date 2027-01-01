@@ -119,6 +119,8 @@ internal fun LogsScreen(
     onRefresh: () -> Unit = {},
     onSelectFile: (LogFileInfo) -> Unit = {},
     onDismissPreview: () -> Unit = {},
+    onCopyFile: (LogFileInfo) -> Unit = {},
+    onShareFile: (LogFileInfo) -> Unit = {},
     onCopyText: (String) -> Unit = {},
     onShareText: (String, String) -> Unit = { _, _ -> },
     onOpenDrawer: (() -> Unit)? = null,
@@ -232,16 +234,11 @@ internal fun LogsScreen(
                         items = state.files,
                         key = { it.name },
                     ) { file ->
-                        val payload = if (state.selectedFileName == file.name && state.previewLines.isNotEmpty()) {
-                            state.previewLines.joinToString("\n")
-                        } else {
-                            file.name
-                        }
                         LogFileRowCard(
                             file = file,
                             onClick = { onSelectFile(file) },
-                            onCopy = { onCopyText(payload) },
-                            onShare = { onShareText(file.name, payload) },
+                            onCopy = { onCopyFile(file) },
+                            onShare = { onShareFile(file) },
                         )
                     }
                 }

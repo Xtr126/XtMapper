@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     var pointerOverlay: TouchPointer? = null
     private var selectedProfileName: String? = null
     internal val profileListRevision = mutableIntStateOf(0)
+    internal val logsRevision = mutableIntStateOf(0)
     private var pendingShellStartup = PendingShellStartup(null)
     private var isRequestingShellOverlayPermission = false
     private var verifiedShellBinder: IBinder? = null
@@ -500,9 +501,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        logsRevision.intValue++
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             android.os.Environment.isExternalStorageManager()
-        ) XtLogger.enableFileLoggingAsync()
+        ) {
+            XtLogger.enableFileLoggingAsync {
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        logsRevision.intValue++
+                    }
+                }
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

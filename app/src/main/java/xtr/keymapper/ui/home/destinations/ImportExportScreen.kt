@@ -162,9 +162,9 @@ internal fun ImportExportScreen(
     ) { uri ->
         if (uri != null) {
             val importedCount = onImportZip(uri)
+            onProfilesChanged()
             when {
                 importedCount > 0 -> {
-                    onProfilesChanged()
                     scope.launch {
                         snackbarHostState.showSnackbar(
                             message = profilesImportedMessage,
@@ -567,17 +567,19 @@ internal fun writeZipBytesToUri(context: Context, uri: Uri, bytes: ByteArray): B
 }
 
 internal fun importProfilesFromZipUri(context: Context, dataUri: Uri): Int {
-    var imported = 0
+    val stagedProfiles = linkedMapOf<String, Set<String>>()
     return try {
+        val profilesManager = KeymapProfiles(context)
         context.contentResolver.openInputStream(dataUri)?.use { inputStream ->
             ZipInputStream(inputStream).use { zis ->
                 var zipEntry: ZipEntry? = zis.nextEntry
-                val profilesManager = KeymapProfiles(context)
 
                 while (zipEntry != null) {
                     val profileName = zipEntry.name
                     // Never overwrite an existing local profile with an imported one
-                    if (profilesManager.sharedPref.contains(profileName)) {
+                    if (profilesManager.sharedPref.contains(profileName) ||
+                        stagedProfiles.containsKey(profileName)
+                    ) {
                         zis.closeEntry()
                         zipEntry = zis.nextEntry
                         continue
@@ -592,17 +594,21 @@ internal fun importProfilesFromZipUri(context: Context, dataUri: Uri): Int {
                         line = reader.readLine()
                     }
 
-                    profilesManager.sharedPref.edit {
-                        putStringSet(profileName, stringSet)
-                    }
-                    imported++
+                    stagedProfiles[profileName] = stringSet
 
                     zis.closeEntry()
                     zipEntry = zis.nextEntry
                 }
             }
         }
-        imported
+        if (stagedProfiles.isNotEmpty()) {
+            profilesManager.sharedPref.edit {
+                stagedProfiles.forEach { (profileName, stringSet) ->
+                    putStringSet(profileName, stringSet)
+                }
+            }
+        }
+        stagedProfiles.size
     } catch (e: IOException) {
         Log.e(TAG, "Import failed from URI", e)
         -1

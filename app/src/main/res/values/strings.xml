@@ -308,6 +308,9 @@
     <string name="logs_refresh" tools:ignore="MissingTranslation">Refresh</string>
     <string name="logs_copy" tools:ignore="MissingTranslation">Copy</string>
     <string name="logs_copied" tools:ignore="MissingTranslation">Log copied to clipboard</string>
+    <string name="logs_copied_truncated" tools:ignore="MissingTranslation">Latest log entries copied to clipboard (truncated)</string>
+    <string name="logs_copy_failed" tools:ignore="MissingTranslation">Failed to copy log to clipboard</string>
+    <string name="logs_share_failed" tools:ignore="MissingTranslation">Unable to share log</string>
     <string name="logs_preview_title" tools:ignore="MissingTranslation">Log Preview</string>
     <string name="logs_close" tools:ignore="MissingTranslation">Close</string>
 
