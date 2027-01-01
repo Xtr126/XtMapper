@@ -4,8 +4,30 @@
         <item name="android:statusBarColor">?android:colorBackground</item>
     </style>
 
-    <style name="Theme.XtMapper.MainActivity" parent="Theme.XtMapper">
-        <item name="android:colorBackground">@color/black</item>
+    <style name="Theme.XtMapper.MainActivity" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:statusBarColor">#16110D</item>
+        <item name="android:colorBackground">#16110D</item>
+        <item name="colorPrimary">#FF1442</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#8B5CF6</item>
+        <item name="colorSurface">#1F161E</item>
+        <item name="colorSurfaceContainer">#1F161E</item>
+        <item name="colorSurfaceContainerHigh">#311F30</item>
+        <item name="colorOnSurface">#FFDDE5</item>
+        <item name="colorOnSurfaceVariant">#A2847E</item>
+        <item name="colorOutline">#30363D</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.XtMapper.MaterialAlertDialog</item>
+    </style>
+
+    <style name="ThemeOverlay.XtMapper.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">#1F161E</item>
+        <item name="colorSurfaceContainer">#1F161E</item>
+        <item name="colorSurfaceContainerHigh">#311F30</item>
+        <item name="colorPrimary">#FF1442</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorOnSurface">#FFDDE5</item>
+        <item name="colorOnSurfaceVariant">#A2847E</item>
+        <item name="colorOutline">#30363D</item>
     </style>
 
     <style name="Theme.XtMapper.EditorUI" parent="Theme.MaterialComponents">
