@@ -181,47 +181,106 @@ internal fun KeymapConfig.toSettingsUiState(): SettingsUiState = SettingsUiState
     touchJitterSpread = snapTouchJitterSpread(touchJitterSpread),
     swipeDelayMs = swipeDelayMs.coerceIn(SWIPE_DELAY_MIN, SWIPE_DELAY_MAX),
     shiftTransitionMs = snapShiftTransitionMs(shiftTransitionMs),
-    pauseResumeShortcutKey = normalizeShortcutKey(pauseResumeShortcutKey, fallback = "KEY_P"),
+    pauseResumeShortcutKey = normalizeShortcutKey(pauseResumeShortcutKey, fallback = "KEY_"),
     pauseResumeShortcutModifier = normalizeShortcutModifier(pauseResumeShortcutKeyModifier),
-    launchEditorShortcutKey = normalizeShortcutKey(launchEditorShortcutKey, fallback = "KEY_E"),
+    launchEditorShortcutKey = normalizeShortcutKey(launchEditorShortcutKey, fallback = "KEY_"),
     launchEditorShortcutModifier = normalizeShortcutModifier(launchEditorShortcutKeyModifier),
-    switchProfileShortcutKey = normalizeShortcutKey(switchProfileShortcutKey, fallback = "KEY_S"),
+    switchProfileShortcutKey = normalizeShortcutKey(switchProfileShortcutKey, fallback = "KEY_"),
     switchProfileShortcutModifier = normalizeShortcutModifier(switchProfileShortcutKeyModifier),
-    blockKeyboardShortcutKey = normalizeShortcutKey(blockKeyboardShortcutKey, fallback = "KEY_B"),
+    blockKeyboardShortcutKey = normalizeShortcutKey(blockKeyboardShortcutKey, fallback = "KEY_"),
     blockKeyboardShortcutModifier = normalizeShortcutModifier(blockKeyboardShortcutKeyModifier),
     mouseAimShortcutKey = normalizeShortcutKey(mouseAimShortcutKey, allowEmpty = true),
 )
 
 internal fun SettingsUiState.applyTo(config: KeymapConfig) {
-    config.disableAutoProfiling = disableAutoProfiling
-    config.editorOverlay = editorOverlay
-    config.showControls = showControls
-    config.showControlsOpacity = showControlsOpacity.coerceIn(OPACITY_MIN, OPACITY_MAX)
-    config.floatingKeysSize = floatingKeysSize.coerceIn(FLOATING_KEYS_SIZE_MIN, FLOATING_KEYS_SIZE_MAX)
-    if (config.isRootMode) {
+    applyChangedTo(previous = null, config = config)
+}
+
+internal fun SettingsUiState.applyChangedTo(
+    previous: SettingsUiState?,
+    config: KeymapConfig,
+) {
+    if (previous == null || disableAutoProfiling != previous.disableAutoProfiling) {
+        config.disableAutoProfiling = disableAutoProfiling
+    }
+    if (previous == null || editorOverlay != previous.editorOverlay) {
+        config.editorOverlay = editorOverlay
+    }
+    if (previous == null || showControls != previous.showControls) {
+        config.showControls = showControls
+    }
+    if (previous == null || showControlsOpacity != previous.showControlsOpacity) {
+        config.showControlsOpacity = showControlsOpacity.coerceIn(OPACITY_MIN, OPACITY_MAX)
+    }
+    if (previous == null || floatingKeysSize != previous.floatingKeysSize) {
+        config.floatingKeysSize = floatingKeysSize.coerceIn(FLOATING_KEYS_SIZE_MIN, FLOATING_KEYS_SIZE_MAX)
+    }
+    if (config.isRootMode && (previous == null || blockKeyboardInput != previous.blockKeyboardInput)) {
         config.blockKeyboardInput = blockKeyboardInput
     }
-    config.mouseSensitivity = mouseSensitivity.coerceIn(MOUSE_SENSITIVITY_MIN, MOUSE_SENSITIVITY_MAX)
-    config.scrollSpeed = scrollSpeed.coerceIn(SCROLL_SPEED_MIN, SCROLL_SPEED_MAX)
-    config.ctrlMouseWheelZoom = ctrlMouseWheelZoom
-    config.ctrlDragMouseGesture = ctrlDragMouseGesture
-    config.rightClickMouseAim = rightClickMouseAim
-    config.keyGraveMouseAim = keyGraveMouseAim
-    config.mouseAimToggle = mouseAimToggle
-    config.touchpadInputMode = touchpadInputMode
-    config.touchJitter = touchJitter
-    config.touchJitterSpread = snapTouchJitterSpread(touchJitterSpread)
-    config.swipeDelayMs = swipeDelayMs.coerceIn(SWIPE_DELAY_MIN, SWIPE_DELAY_MAX)
-    config.shiftTransitionMs = snapShiftTransitionMs(shiftTransitionMs)
-    config.pauseResumeShortcutKey = normalizeShortcutKey(pauseResumeShortcutKey, fallback = "KEY_P")
-    config.pauseResumeShortcutKeyModifier = normalizeShortcutModifier(pauseResumeShortcutModifier)
-    config.launchEditorShortcutKey = normalizeShortcutKey(launchEditorShortcutKey, fallback = "KEY_E")
-    config.launchEditorShortcutKeyModifier = normalizeShortcutModifier(launchEditorShortcutModifier)
-    config.switchProfileShortcutKey = normalizeShortcutKey(switchProfileShortcutKey, fallback = "KEY_S")
-    config.switchProfileShortcutKeyModifier = normalizeShortcutModifier(switchProfileShortcutModifier)
-    config.blockKeyboardShortcutKey = normalizeShortcutKey(blockKeyboardShortcutKey, fallback = "KEY_B")
-    config.blockKeyboardShortcutKeyModifier = normalizeShortcutModifier(blockKeyboardShortcutModifier)
-    config.mouseAimShortcutKey = normalizeShortcutKey(mouseAimShortcutKey, allowEmpty = true)
+    if (previous == null || mouseSensitivity != previous.mouseSensitivity) {
+        config.mouseSensitivity = mouseSensitivity.coerceIn(MOUSE_SENSITIVITY_MIN, MOUSE_SENSITIVITY_MAX)
+    }
+    if (previous == null || scrollSpeed != previous.scrollSpeed) {
+        config.scrollSpeed = scrollSpeed.coerceIn(SCROLL_SPEED_MIN, SCROLL_SPEED_MAX)
+    }
+    if (previous == null || ctrlMouseWheelZoom != previous.ctrlMouseWheelZoom) {
+        config.ctrlMouseWheelZoom = ctrlMouseWheelZoom
+    }
+    if (previous == null || ctrlDragMouseGesture != previous.ctrlDragMouseGesture) {
+        config.ctrlDragMouseGesture = ctrlDragMouseGesture
+    }
+    if (previous == null || rightClickMouseAim != previous.rightClickMouseAim) {
+        config.rightClickMouseAim = rightClickMouseAim
+    }
+    if (previous == null || keyGraveMouseAim != previous.keyGraveMouseAim) {
+        config.keyGraveMouseAim = keyGraveMouseAim
+    }
+    if (previous == null || mouseAimToggle != previous.mouseAimToggle) {
+        config.mouseAimToggle = mouseAimToggle
+    }
+    if (previous == null || touchpadInputMode != previous.touchpadInputMode) {
+        config.touchpadInputMode = touchpadInputMode
+    }
+    if (previous == null || touchJitter != previous.touchJitter) {
+        config.touchJitter = touchJitter
+    }
+    if (previous == null || touchJitterSpread != previous.touchJitterSpread) {
+        config.touchJitterSpread = snapTouchJitterSpread(touchJitterSpread)
+    }
+    if (previous == null || swipeDelayMs != previous.swipeDelayMs) {
+        config.swipeDelayMs = swipeDelayMs.coerceIn(SWIPE_DELAY_MIN, SWIPE_DELAY_MAX)
+    }
+    if (previous == null || shiftTransitionMs != previous.shiftTransitionMs) {
+        config.shiftTransitionMs = snapShiftTransitionMs(shiftTransitionMs)
+    }
+    if (previous == null || pauseResumeShortcutKey != previous.pauseResumeShortcutKey) {
+        config.pauseResumeShortcutKey = normalizeShortcutKey(pauseResumeShortcutKey, fallback = "KEY_")
+    }
+    if (previous == null || pauseResumeShortcutModifier != previous.pauseResumeShortcutModifier) {
+        config.pauseResumeShortcutKeyModifier = normalizeShortcutModifier(pauseResumeShortcutModifier)
+    }
+    if (previous == null || launchEditorShortcutKey != previous.launchEditorShortcutKey) {
+        config.launchEditorShortcutKey = normalizeShortcutKey(launchEditorShortcutKey, fallback = "KEY_")
+    }
+    if (previous == null || launchEditorShortcutModifier != previous.launchEditorShortcutModifier) {
+        config.launchEditorShortcutKeyModifier = normalizeShortcutModifier(launchEditorShortcutModifier)
+    }
+    if (previous == null || switchProfileShortcutKey != previous.switchProfileShortcutKey) {
+        config.switchProfileShortcutKey = normalizeShortcutKey(switchProfileShortcutKey, fallback = "KEY_")
+    }
+    if (previous == null || switchProfileShortcutModifier != previous.switchProfileShortcutModifier) {
+        config.switchProfileShortcutKeyModifier = normalizeShortcutModifier(switchProfileShortcutModifier)
+    }
+    if (previous == null || blockKeyboardShortcutKey != previous.blockKeyboardShortcutKey) {
+        config.blockKeyboardShortcutKey = normalizeShortcutKey(blockKeyboardShortcutKey, fallback = "KEY_")
+    }
+    if (previous == null || blockKeyboardShortcutModifier != previous.blockKeyboardShortcutModifier) {
+        config.blockKeyboardShortcutKeyModifier = normalizeShortcutModifier(blockKeyboardShortcutModifier)
+    }
+    if (previous == null || mouseAimShortcutKey != previous.mouseAimShortcutKey) {
+        config.mouseAimShortcutKey = normalizeShortcutKey(mouseAimShortcutKey, allowEmpty = true)
+    }
     config.applySharedPrefs()
 }
 
@@ -1038,6 +1097,37 @@ private fun ShortcutEditorRow(
     }
 }
 
+internal fun isShortcutFocusNavigationKey(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_TAB,
+    KeyEvent.KEYCODE_DPAD_UP,
+    KeyEvent.KEYCODE_DPAD_DOWN,
+    KeyEvent.KEYCODE_DPAD_LEFT,
+    KeyEvent.KEYCODE_DPAD_RIGHT,
+    KeyEvent.KEYCODE_DPAD_CENTER,
+    KeyEvent.KEYCODE_SHIFT_LEFT,
+    KeyEvent.KEYCODE_SHIFT_RIGHT,
+    KeyEvent.KEYCODE_CTRL_LEFT,
+    KeyEvent.KEYCODE_CTRL_RIGHT,
+    KeyEvent.KEYCODE_ALT_LEFT,
+    KeyEvent.KEYCODE_ALT_RIGHT -> true
+    else -> false
+}
+
+internal fun resolveCapturedShortcutKeyOrNull(
+    action: Int,
+    keyCode: Int,
+    deviceId: Int,
+    nativeEvent: KeyEvent? = null,
+): String? {
+    if (action != KeyEvent.ACTION_DOWN ||
+        deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD ||
+        isShortcutFocusNavigationKey(keyCode)
+    ) {
+        return null
+    }
+    return KeyUtils.resolveKeyName(keyCode, nativeEvent)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShortcutKeyEditDialog(
@@ -1067,14 +1157,15 @@ private fun ShortcutKeyEditDialog(
                     .fillMaxWidth()
                     .onPreviewKeyEvent { keyEvent ->
                         val nativeEvent = keyEvent.nativeKeyEvent
-                        if (nativeEvent.action == KeyEvent.ACTION_DOWN &&
-                            nativeEvent.deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD
-                        ) {
-                            val resolved = KeyUtils.resolveKeyName(nativeEvent.keyCode, nativeEvent)
-                            if (resolved != null) {
-                                draftKey = resolved
-                                return@onPreviewKeyEvent true
-                            }
+                        val resolved = resolveCapturedShortcutKeyOrNull(
+                            action = nativeEvent.action,
+                            keyCode = nativeEvent.keyCode,
+                            deviceId = nativeEvent.deviceId,
+                            nativeEvent = nativeEvent,
+                        )
+                        if (resolved != null) {
+                            draftKey = resolved
+                            return@onPreviewKeyEvent true
                         }
                         false
                     },

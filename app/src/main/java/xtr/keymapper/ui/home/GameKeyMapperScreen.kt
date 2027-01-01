@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import xtr.keymapper.R
 import xtr.keymapper.TouchPointer
 import xtr.keymapper.activity.MainActivity
@@ -32,7 +35,7 @@ import xtr.keymapper.ui.home.destinations.SettingsScreen
 import xtr.keymapper.ui.home.destinations.SettingsUiState
 import xtr.keymapper.ui.home.destinations.StatusScreen
 import xtr.keymapper.ui.home.destinations.VirtualDesktopScreen
-import xtr.keymapper.ui.home.destinations.applyTo
+import xtr.keymapper.ui.home.destinations.applyChangedTo
 import xtr.keymapper.ui.home.destinations.buildProfilesZipBytes
 import xtr.keymapper.ui.home.destinations.importProfilesFromZipUri
 import xtr.keymapper.ui.home.destinations.loadLogsUiState
@@ -221,6 +224,18 @@ internal fun truncateForClipboard(
 
 // ============ REAL ACTIVITY HOST ============
 
+internal fun commitSettingsChanges(
+    context: Context,
+    previous: SettingsUiState,
+    updated: SettingsUiState,
+    reloadKeymap: (Context) -> Unit = RemoteServiceHelper::reloadKeymap,
+): SettingsUiState {
+    val config = KeymapConfig(context)
+    updated.applyChangedTo(previous, config)
+    reloadKeymap(context)
+    return config.toSettingsUiState()
+}
+
 @Composable
 internal fun GameKeyMapperActivityContent(activity: MainActivity) {
     val state = remember(activity.profileListRevision.intValue) {
@@ -229,13 +244,30 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
     var settingsState by remember {
         mutableStateOf(KeymapConfig(activity).toSettingsUiState())
     }
+    var committedSettingsState by remember {
+        mutableStateOf(settingsState)
+    }
     var logsState by remember {
         mutableStateOf(loadLogsUiState())
     }
 
     fun refresh() {
         state.value = createComposeState(activity)
-        settingsState = KeymapConfig(activity).toSettingsUiState()
+        val refreshedSettings = KeymapConfig(activity).toSettingsUiState()
+        settingsState = refreshedSettings
+        committedSettingsState = refreshedSettings
+    }
+
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refresh()
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+        }
     }
 
     fun refreshLogs() {
@@ -256,11 +288,13 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
     }
 
     fun commitSettings(updated: SettingsUiState) {
-        settingsState = updated
-        val config = KeymapConfig(activity)
-        updated.applyTo(config)
-        config.applySharedPrefs()
-        RemoteServiceHelper.reloadKeymap(activity)
+        val merged = commitSettingsChanges(
+            context = activity,
+            previous = committedSettingsState,
+            updated = updated,
+        )
+        settingsState = merged
+        committedSettingsState = merged
     }
 
     fun readLogTailLines(file: xtr.keymapper.log.LogFileInfo): List<String> = runCatching {

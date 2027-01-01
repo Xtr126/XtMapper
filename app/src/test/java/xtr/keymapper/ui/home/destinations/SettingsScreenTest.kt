@@ -3,9 +3,12 @@ package xtr.keymapper.ui.home.destinations
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import xtr.keymapper.keymap.KeymapConfig
@@ -282,5 +285,76 @@ class SettingsScreenTest {
         assertEquals(15f, snapTouchJitterSpread(15.4f), 0.0001f)
         assertEquals(16f, snapTouchJitterSpread(15.5f), 0.0001f)
         assertEquals(50f, snapTouchJitterSpread(80f), 0.0001f)
+    }
+
+    @Test
+    fun savingUnrelatedControlPreservesExistingUnsetKeyPrefixBinding() {
+        val (context, storage) = fakeContext()
+        storage["pause_resume_shortcut"] = "KEY_"
+        storage["launch_editor_shortcut"] = "KEY_"
+        storage["switch_profile_shortcut"] = "KEY_"
+        storage["block_keyboard_shortcut"] = "KEY_"
+
+        val initialConfig = KeymapConfig(context)
+        assertEquals("KEY_", initialConfig.pauseResumeShortcutKey)
+
+        val loadedState = initialConfig.toSettingsUiState()
+        assertEquals("KEY_", loadedState.pauseResumeShortcutKey)
+        assertEquals("", formatShortcutKeyLabel(loadedState.pauseResumeShortcutKey))
+
+        val updatedState = loadedState.copy(disableAutoProfiling = !loadedState.disableAutoProfiling)
+        updatedState.applyTo(initialConfig)
+
+        val reloadedConfig = KeymapConfig(context)
+        assertEquals("KEY_", reloadedConfig.pauseResumeShortcutKey)
+        assertEquals("KEY_", reloadedConfig.launchEditorShortcutKey)
+        assertEquals("KEY_", reloadedConfig.switchProfileShortcutKey)
+        assertEquals("KEY_", reloadedConfig.blockKeyboardShortcutKey)
+        assertEquals("KEY_", reloadedConfig.toSettingsUiState().pauseResumeShortcutKey)
+    }
+
+    @Test
+    fun missingShortcutPreferencesUseKeymapConfigDefaults() {
+        val (context, _) = fakeContext()
+
+        val loadedState = KeymapConfig(context).toSettingsUiState()
+
+        assertEquals("KEY_P", loadedState.pauseResumeShortcutKey)
+        assertEquals("KEY_E", loadedState.launchEditorShortcutKey)
+        assertEquals("KEY_S", loadedState.switchProfileShortcutKey)
+        assertEquals("KEY_B", loadedState.blockKeyboardShortcutKey)
+    }
+
+    @Test
+    fun previewKeyHandlerSkipsFocusNavigationAndModifierKeysWhileCapturingShortcutKeys() {
+        val physicalDeviceId = 1
+
+        // Focus navigation keys must pass through so keyboard users can reach Save / Cancel.
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, physicalDeviceId))
+
+        // Modifier-only presses (e.g. Shift in Shift+Tab) must not overwrite the draft shortcut.
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_RIGHT, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, physicalDeviceId))
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ALT_LEFT, physicalDeviceId))
+
+        // Virtual keyboard and key-up events are not captured by the preview handler.
+        assertNull(
+            resolveCapturedShortcutKeyOrNull(
+                KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_F1,
+                KeyCharacterMap.VIRTUAL_KEYBOARD,
+            ),
+        )
+        assertNull(resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_F1, physicalDeviceId))
+
+        // Physical shortcut keys are still captured.
+        assertEquals("F1", resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F1, physicalDeviceId))
+        assertEquals("P", resolveCapturedShortcutKeyOrNull(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_P, physicalDeviceId))
     }
 }
