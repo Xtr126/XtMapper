@@ -49,6 +49,7 @@ internal fun KeymapperApp(
     initialDestination: XtDestination = XtDestination.Profiles,
     settingsState: SettingsUiState = SettingsUiState(),
     onSettingsStateChange: (SettingsUiState) -> Unit = {},
+    onCommitSettingsState: (SettingsUiState) -> Unit = onSettingsStateChange,
     logsState: LogsUiState = LogsUiState(),
     onGrantLogsAccess: () -> Unit = {},
     onRefreshLogs: () -> Unit = {},
@@ -185,6 +186,8 @@ internal fun KeymapperApp(
                     SettingsScreen(
                         state = settingsState,
                         onStateChange = onSettingsStateChange,
+                        onCommitState = onCommitSettingsState,
+                        isRootMode = state.inputMode == KeymapConfig.MODE_ROOT,
                         isServiceActive = state.isServiceActive,
                         onOpenDrawer = onOpenDrawer,
                         onServiceStatusClick = onStatusClick,
@@ -315,7 +318,8 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
             waydroidCaptureEnabled = RemoteServiceHelper.isWaydroidShellCaptureEnabled,
         ),
         settingsState = settingsState,
-        onSettingsStateChange = ::commitSettings,
+        onSettingsStateChange = { settingsState = it },
+        onCommitSettingsState = ::commitSettings,
         logsState = logsState,
         onGrantLogsAccess = {
             activity.openLogAccessSettings()
