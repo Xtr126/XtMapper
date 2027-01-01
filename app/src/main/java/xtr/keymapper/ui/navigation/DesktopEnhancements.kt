@@ -35,7 +35,7 @@ import xtr.keymapper.R
  * - Compact TopAppBar hamburger icon (`"Open navigation menu"`)
  * - `ProfileCard` Play (`"Launch profile"`) and Menu (`"Profile options"`) icon buttons
  * - `ProfilesScreen` `+ Add Games` FAB (`"Add Games (Ctrl+N)"`)
- * - Service Status header pill/dot (`"Toggle Service (Ctrl+Shift+S)"`)
+ * - Service Status header pill/dot (`"Open service status"`)
  * - Navigation Rail items when labels are collapsed
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,23 +182,44 @@ fun keyCodeToXtShortcutKey(keyCode: Int): XtShortcutKey? = when (keyCode) {
 }
 
 /**
+ * Resolves raw Android [KeyEvent] fields to an [XtShortcutAction], or `null` if unhandled.
+ */
+internal fun resolveAndroidKeyEventShortcut(
+    action: Int,
+    repeatCount: Int,
+    keyCode: Int,
+    isCtrlPressed: Boolean,
+    isShiftPressed: Boolean,
+    isAltPressed: Boolean,
+    isTextInputFocused: Boolean = false,
+): XtShortcutAction? {
+    if (action != KeyEvent.ACTION_DOWN || repeatCount != 0) {
+        return null
+    }
+    return resolveShortcutAction(
+        key = keyCodeToXtShortcutKey(keyCode),
+        isCtrlPressed = isCtrlPressed,
+        isShiftPressed = isShiftPressed,
+        isAltPressed = isAltPressed,
+        isTextInputFocused = isTextInputFocused,
+    )
+}
+
+/**
  * Resolves an Android [KeyEvent] to an [XtShortcutAction], or `null` if unhandled.
  */
 fun resolveAndroidKeyEventShortcut(
     event: KeyEvent,
     isTextInputFocused: Boolean = false,
-): XtShortcutAction? {
-    if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
-        return null
-    }
-    return resolveShortcutAction(
-        key = keyCodeToXtShortcutKey(event.keyCode),
-        isCtrlPressed = event.isCtrlPressed,
-        isShiftPressed = event.isShiftPressed,
-        isAltPressed = event.isAltPressed,
-        isTextInputFocused = isTextInputFocused,
-    )
-}
+): XtShortcutAction? = resolveAndroidKeyEventShortcut(
+    action = event.action,
+    repeatCount = event.repeatCount,
+    keyCode = event.keyCode,
+    isCtrlPressed = event.isCtrlPressed,
+    isShiftPressed = event.isShiftPressed,
+    isAltPressed = event.isAltPressed,
+    isTextInputFocused = isTextInputFocused,
+)
 
 /**
  * Installs preview key handling for global navigation and action shortcuts.

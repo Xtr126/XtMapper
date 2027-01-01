@@ -43,7 +43,9 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +95,7 @@ internal fun AdaptiveNavShell(
         else -> 0
     }
     val navLayout = AdaptiveNavigationPolicy.layoutForWidthDp(widthDp)
+    val usesModalDrawer = AdaptiveNavigationPolicy.usesModalDrawer(navLayout)
     val suiteType = when (navLayout) {
         AdaptiveNavLayout.COMPACT_BAR_WITH_MODAL_DRAWER -> NavigationSuiteType.NavigationBar
         AdaptiveNavLayout.MEDIUM_RAIL -> NavigationSuiteType.NavigationRail
@@ -101,7 +104,7 @@ internal fun AdaptiveNavShell(
 
     val currentDestination = (backStack.lastOrNull() as? XtDestination) ?: initialDestination
     val drawerState = rememberDrawerState(
-        initialValue = if (initialDrawerOpen && AdaptiveNavigationPolicy.usesModalDrawer(navLayout)) {
+        initialValue = if (initialDrawerOpen && usesModalDrawer) {
             DrawerValue.Open
         } else {
             DrawerValue.Closed
@@ -109,14 +112,23 @@ internal fun AdaptiveNavShell(
     )
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(initialDrawerOpen, navLayout) {
-        if (initialDrawerOpen && AdaptiveNavigationPolicy.usesModalDrawer(navLayout)) {
+    LaunchedEffect(usesModalDrawer, initialDrawerOpen) {
+        if (!usesModalDrawer) {
+            if (drawerState.currentValue != DrawerValue.Closed || drawerState.targetValue != DrawerValue.Closed) {
+                drawerState.snapTo(DrawerValue.Closed)
+            }
+        } else if (initialDrawerOpen) {
             drawerState.open()
         }
     }
 
+    val currentInitialDestination by rememberUpdatedState(initialDestination)
+    val currentOnAddProfileShortcut by rememberUpdatedState(onAddProfileShortcut)
+    val currentOnToggleServiceShortcut by rememberUpdatedState(onToggleServiceShortcut)
+
     val navigateTo: (XtDestination) -> Unit = { target ->
-        if (target != currentDestination) {
+        val activeDestination = (backStack.lastOrNull() as? XtDestination) ?: currentInitialDestination
+        if (target != activeDestination) {
             backStack.clear()
             backStack.add(target)
         }
@@ -125,14 +137,18 @@ internal fun AdaptiveNavShell(
     val handleShortcutAction: (XtShortcutAction) -> Boolean = { action ->
         when (action) {
             is XtShortcutAction.Navigate -> navigateTo(action.destination)
-            XtShortcutAction.AddProfile -> onAddProfileShortcut()
-            XtShortcutAction.ToggleService -> onToggleServiceShortcut()
+            XtShortcutAction.AddProfile -> currentOnAddProfileShortcut()
+            XtShortcutAction.ToggleService -> currentOnToggleServiceShortcut()
         }
         true
     }
+    val latestHandleShortcutAction by rememberUpdatedState(handleShortcutAction)
 
-    DisposableEffect(onRegisterShortcutHandler, currentDestination) {
-        onRegisterShortcutHandler(handleShortcutAction)
+    DisposableEffect(onRegisterShortcutHandler) {
+        val dispatcher: (XtShortcutAction) -> Boolean = { action ->
+            latestHandleShortcutAction(action)
+        }
+        onRegisterShortcutHandler(dispatcher)
         onDispose {
             onRegisterShortcutHandler(null)
         }
@@ -140,7 +156,7 @@ internal fun AdaptiveNavShell(
 
     val view = LocalView.current
 
-    val openDrawerCallback: (() -> Unit)? = if (AdaptiveNavigationPolicy.usesModalDrawer(navLayout)) {
+    val openDrawerCallback: (() -> Unit)? = if (usesModalDrawer) {
         { scope.launch { drawerState.open() } }
     } else {
         null
@@ -216,14 +232,15 @@ internal fun AdaptiveNavShell(
         modifier = rootModifier
             .fillMaxSize()
             .xtKeyboardShortcuts(
-                onAction = { action -> handleShortcutAction(action) },
+                onAction = { action -> latestHandleShortcutAction(action) },
                 isTextInputFocused = { view.findFocus()?.onCheckIsTextEditor() == true },
             )
     ) {
-        if (AdaptiveNavigationPolicy.usesModalDrawer(navLayout)) {
-            ModalNavigationDrawer(
-                drawerState = drawerState,
-                drawerContent = {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = usesModalDrawer,
+            drawerContent = {
+                if (usesModalDrawer) {
                     ModalDrawerSheet(
                         drawerContainerColor = KeymapperTheme.Surface,
                         drawerContentColor = KeymapperTheme.TextPrimary,
@@ -242,12 +259,10 @@ internal fun AdaptiveNavShell(
                             },
                         )
                     }
-                },
-                content = shellContent,
-            )
-        } else {
-            shellContent()
-        }
+                }
+            },
+            content = shellContent,
+        )
     }
 }
 
@@ -505,7 +520,7 @@ internal fun ServiceStatusPill(
         if (isServiceActive) R.string.nav_status_active_short else R.string.nav_status_inactive_short
     )
     XtTooltip(
-        text = stringResource(R.string.tooltip_toggle_service_shortcut),
+        text = stringResource(R.string.tooltip_open_service_status),
         modifier = modifier,
     ) {
         Surface(
@@ -549,7 +564,7 @@ internal fun CompactServiceStatusDot(
         if (isServiceActive) R.string.service_active else R.string.service_inactive
     )
     XtTooltip(
-        text = stringResource(R.string.tooltip_toggle_service_shortcut),
+        text = stringResource(R.string.tooltip_open_service_status),
         modifier = modifier,
     ) {
         Surface(

@@ -321,6 +321,7 @@
 
     <!-- Tooltips & Keyboard Shortcut Helper -->
     <string name="tooltip_add_games_shortcut" tools:ignore="MissingTranslation">Add Games (Ctrl+N)</string>
+    <string name="tooltip_open_service_status" tools:ignore="MissingTranslation">Open service status</string>
     <string name="tooltip_toggle_service_shortcut" tools:ignore="MissingTranslation">Toggle Service (Ctrl+Shift+S)</string>
     <string name="shortcut_group_navigation" tools:ignore="MissingTranslation">Navigation</string>
     <string name="shortcut_group_actions" tools:ignore="MissingTranslation">Actions</string>
