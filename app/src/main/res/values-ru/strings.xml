@@ -64,7 +64,6 @@
     </string>
     <string name="disable_auto_profile">Отключить автоматический профиль</string>
     <string name="touchpad_input">Ввод с сенсорной панели</string>
-    <string name="use_shizuku">Использовать Shizuku</string>
     <string name="open_editor_as_overlay">Открыть редактор как наложение</string>
 
     <!--  Keymap editor  -->
@@ -94,7 +93,6 @@
     <string name="x_sensitivity">Чувствительность X</string>
     <string name="y_sensitivity">Чувствительность Y</string>
     <string name="apply_non_linear_scaling">Применить нелинейное масштабирование</string>
-    <string name="import_export">Импорт/Экспорт</string>
     <string name="import_profiles">Импортировать профили</string>
     <string name="import_previously_exported_profiles_from_storage">Импортировать ранее экспортированные профили из хранилища.</string>
     <string name="export_profiles">Экспортировать профили</string>

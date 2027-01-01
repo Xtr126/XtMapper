@@ -64,7 +64,6 @@
     </string>
     <string name="disable_auto_profile">Desactivar perfil automático</string>
     <string name="touchpad_input">Entrada del panel táctil</string>
-    <string name="use_shizuku">Usar Shizuku</string>
     <string name="open_editor_as_overlay">Abrir editor como superposición</string>
 
     <!--  Keymap editor  -->
@@ -94,7 +93,6 @@
     <string name="x_sensitivity">Sensibilidad X</string>
     <string name="y_sensitivity">Sensibilidad Y</string>
     <string name="apply_non_linear_scaling">Aplicar escala no lineal</string>
-    <string name="import_export">Importar/Exportar</string>
     <string name="import_profiles">Importar perfiles</string>
     <string name="import_previously_exported_profiles_from_storage">Importe perfiles previamente exportados del almacenamiento.</string>
     <string name="export_profiles">Exportar perfiles</string>

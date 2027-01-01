@@ -391,8 +391,10 @@ internal fun GameKeyMapperActivityContent(activity: MainActivity) {
             refresh()
         },
         onOpenHelpExternal = { url ->
-            runCatching {
+            try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            } catch (_: Exception) {
+                // Ignore if no activity can handle the external help URL.
             }
         },
         onToggleService = {

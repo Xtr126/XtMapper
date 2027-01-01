@@ -54,7 +54,6 @@
     </string>
     <string name="disable_auto_profile">ਆਟੋ ਪ੍ਰੋਫਾਈਲਿੰਗ ਨੂੰ ਬੰਦ ਕਰੋ</string>
     <string name="touchpad_input">ਟੱਚਪੈਡ ਇਨਪੁਟ</string>
-    <string name="use_shizuku">Shizuku ਵਰਤੋ</string>
     <string name="open_editor_as_overlay">ਓਵਰਲੇਅ ਵਜੋਂ ਏਡੀਟਰ ਖੋਲ੍ਹੋ</string>
     <!--  Keymap editor  -->
     <string name="d_pad">ਡੀ-ਪੈਡ</string>
@@ -84,7 +83,6 @@
     <string name="x_sensitivity">X-ਸੰਵੇਦਨਸ਼ੀਲਤਾ</string>
     <string name="y_sensitivity">Y-ਸੰਵੇਦਨਸ਼ੀਲਤਾ</string>
     <string name="apply_non_linear_scaling">ਗੈਰ-ਲੀਨੀਅਰ ਸਕੇਲਿੰਗ ਲਾਗੂ ਕਰੋ</string>
-    <string name="import_export">ਇੰਪੋਰਟ/ਐਕਸਪੋਰਟ</string>
     <string name="import_profiles">ਇੰਪੋਰਟ ਪ੍ਰੋਫਾਈਲ </string>
     <string name="import_previously_exported_profiles_from_storage">ਸਟਰੋਏਜ ਵਿੱਚ ਪਿੱਛੇ ਐਕਸਪੋਰਟ ਕੀਤੀ ਪ੍ਰੋਫਾਈਲ ਇੰਪੋਰਟ ਕਰੋ</string>
     <string name="export_profiles">ਐਕਸਪੋਰਟ ਪ੍ਰੋਫਾਈਲ</string>

@@ -63,7 +63,6 @@
     </string>
     <string name="disable_auto_profile">Disable auto profiling</string>
     <string name="touchpad_input">Touchpad Input</string>
-    <string name="use_shizuku">Use Shizuku</string>
     <string name="open_editor_as_overlay">Open editor as overlay</string>
 
     <!--  Keymap editor  -->
@@ -98,7 +97,6 @@
     <string name="x_sensitivity">X-Sensitivity</string>
     <string name="y_sensitivity">Y-Sensitivity</string>
     <string name="apply_non_linear_scaling">Apply non linear scaling</string>
-    <string name="import_export">Import/Export</string>
     <string name="import_profiles">Import profiles</string>
     <string name="import_previously_exported_profiles_from_storage">Import previously exported profiles from storage.</string>
     <string name="export_profiles">Export profiles</string>
@@ -208,8 +206,6 @@
     <string name="connected_hardware_empty" tools:ignore="MissingTranslation">No devices connected</string>
     <string name="connected_hardware_summary_none" tools:ignore="MissingTranslation">No devices</string>
     <string name="connected_hardware_summary_count" tools:ignore="MissingTranslation">%d connected</string>
-    <string name="card_expand" tools:ignore="MissingTranslation">Expand section</string>
-    <string name="card_collapse" tools:ignore="MissingTranslation">Collapse section</string>
     <string name="game_profiles_title" tools:ignore="MissingTranslation">Game Profiles</string>
     <string name="no_profiles_yet" tools:ignore="MissingTranslation">No profiles yet</string>
     <string name="no_profiles_hint" tools:ignore="MissingTranslation">Use Add Games to create a profile.</string>
@@ -336,7 +332,6 @@
     <!-- Tooltips & Keyboard Shortcut Helper -->
     <string name="tooltip_add_games_shortcut" tools:ignore="MissingTranslation">Add Games (Ctrl+N)</string>
     <string name="tooltip_open_service_status" tools:ignore="MissingTranslation">Open Home</string>
-    <string name="tooltip_toggle_service_shortcut" tools:ignore="MissingTranslation">Toggle Service (Ctrl+Shift+S)</string>
     <string name="shortcut_group_navigation" tools:ignore="MissingTranslation">Navigation</string>
     <string name="shortcut_group_actions" tools:ignore="MissingTranslation">Actions</string>
     <string name="shortcut_add_profile" tools:ignore="MissingTranslation">Add Games</string>

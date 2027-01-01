@@ -3,11 +3,11 @@ package xtr.keymapper.ui.navigation
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.ImportExport
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,7 +91,7 @@ internal val XtDestination.icon: ImageVector
         XtDestination.VirtualDesktop -> Icons.Default.DesktopWindows
         XtDestination.Hardware -> Icons.Default.Usb
         XtDestination.ImportExport -> Icons.Default.ImportExport
-        XtDestination.Logs -> Icons.Default.ReceiptLong
+        XtDestination.Logs -> Icons.AutoMirrored.Filled.ReceiptLong
         XtDestination.Settings -> Icons.Default.Settings
         XtDestination.Help -> Icons.AutoMirrored.Filled.HelpOutline
     }

@@ -53,7 +53,6 @@
     </string>
     <string name="disable_auto_profile">禁用自动分析</string>
     <string name="touchpad_input">触摸板输入</string>
-    <string name="use_shizuku">使用 Shizuku</string>
     <string name="open_editor_as_overlay">以叠加方式打开编辑器</string>
     <!--  Keymap editor  -->
     <string name="d_pad">方向键</string>
@@ -83,7 +82,6 @@
     <string name="x_sensitivity">X轴灵敏度</string>
     <string name="y_sensitivity">Y轴灵敏度</string>
     <string name="apply_non_linear_scaling">使用非线性缩放</string>
-    <string name="import_export">导入/导出</string>
     <string name="import_profiles">导入配置</string>
     <string name="import_previously_exported_profiles_from_storage">导入之前从存储中导出的配置。</string>
     <string name="export_profiles">导出配置</string>

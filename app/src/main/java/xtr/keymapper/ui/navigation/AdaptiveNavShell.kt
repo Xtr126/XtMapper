@@ -134,7 +134,7 @@ internal fun AdaptiveNavShell(
         }
     }
 
-    val handleShortcutAction: (XtShortcutAction) -> Boolean = { action ->
+    val dispatchShortcutAction: (XtShortcutAction) -> Unit = { action ->
         when (action) {
             is XtShortcutAction.Navigate -> {
                 if (drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) {
@@ -145,13 +145,13 @@ internal fun AdaptiveNavShell(
             XtShortcutAction.AddProfile -> currentOnAddProfileShortcut()
             XtShortcutAction.ToggleService -> currentOnToggleServiceShortcut()
         }
-        true
     }
-    val latestHandleShortcutAction by rememberUpdatedState(handleShortcutAction)
+    val latestDispatchShortcutAction by rememberUpdatedState(dispatchShortcutAction)
 
     DisposableEffect(onRegisterShortcutHandler) {
         val dispatcher: (XtShortcutAction) -> Boolean = { action ->
-            latestHandleShortcutAction(action)
+            latestDispatchShortcutAction(action)
+            true
         }
         onRegisterShortcutHandler(dispatcher)
         onDispose {
@@ -237,7 +237,7 @@ internal fun AdaptiveNavShell(
         modifier = rootModifier
             .fillMaxSize()
             .xtKeyboardShortcuts(
-                onAction = { action -> latestHandleShortcutAction(action) },
+                onAction = { action -> latestDispatchShortcutAction(action) },
                 isTextInputFocused = { view.findFocus()?.onCheckIsTextEditor() == true },
             )
     ) {

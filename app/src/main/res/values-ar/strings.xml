@@ -55,7 +55,6 @@
     </string>
     <string name="disable_auto_profile">تعطيل التوصيف التلقائي</string>
     <string name="touchpad_input">مدخلات لوحة اللمس</string>
-    <string name="use_shizuku">استخدام Shizuku</string>
     <string name="open_editor_as_overlay">فتح المحرر كطبقة علوية</string>
     <!--  Keymap editor  -->
     <string name="d_pad">لوحة الاتجاه</string>
@@ -85,7 +84,6 @@
     <string name="x_sensitivity">حساسية X</string>
     <string name="y_sensitivity">حساسية Y</string>
     <string name="apply_non_linear_scaling">تطبيق التحجيم غير الخطي</string>
-    <string name="import_export">استيراد/تصدير</string>
     <string name="import_profiles">استيراد الملفات الشخصية</string>
     <string name="import_previously_exported_profiles_from_storage">استيراد الملفات الشخصية التي تم تصديرها سابقًا من التخزين.</string>
     <string name="export_profiles">تصدير الملفات الشخصية</string>
