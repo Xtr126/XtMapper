@@ -38,6 +38,8 @@ import xtr.keymapper.activity.inputModeLabel
 import xtr.keymapper.ui.home.AppState
 import xtr.keymapper.ui.home.GlobalStatusToggle
 import xtr.keymapper.ui.home.KeymapperTheme
+import xtr.keymapper.ui.navigation.ServiceStatusPill
+import xtr.keymapper.ui.navigation.XtTooltip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +68,7 @@ internal fun StatusScreen(
                 },
                 navigationIcon = {
                     if (onOpenDrawer != null) {
-                        xtr.keymapper.ui.navigation.XtTooltip(text = stringResource(R.string.nav_open_menu)) {
+                        XtTooltip(text = stringResource(R.string.nav_open_menu)) {
                             IconButton(onClick = onOpenDrawer) {
                                 Icon(
                                     imageVector = Icons.Default.Menu,
@@ -75,6 +77,15 @@ internal fun StatusScreen(
                                 )
                             }
                         }
+                    }
+                },
+                actions = {
+                    if (onOpenDrawer != null) {
+                        ServiceStatusPill(
+                            isServiceActive = state.isServiceActive,
+                            modifier = Modifier.padding(end = 12.dp),
+                            onClick = onServiceStatusClick,
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
