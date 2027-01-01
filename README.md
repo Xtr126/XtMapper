@@ -18,7 +18,7 @@
 
 ## About and features
 https://xtr126.github.io/XtMapper-docs/guides/about  
-[Watch video on YouTube](https://www.youtube.com/watch?v=Slcu43xBV3M)  
+[Watch video on YouTube](https://www.youtube.com/watch?v=SBj10_ABcP4)  
 
  ## Screenshots
 
