@@ -284,6 +284,17 @@
     <string name="settings_shortcut_launch_editor" tools:ignore="MissingTranslation">Launch Editor</string>
     <string name="settings_shortcut_switch_profile" tools:ignore="MissingTranslation">Switch Profile</string>
     <string name="settings_shortcut_block_keyboard" tools:ignore="MissingTranslation">Block Keyboard</string>
+    <string name="settings_shortcut_mouse_aim" tools:ignore="MissingTranslation">Mouse Aim Key</string>
+    <string name="settings_shortcut_unset" tools:ignore="MissingTranslation">Not set</string>
+    <string name="settings_shortcut_clear" tools:ignore="MissingTranslation">Clear</string>
+    <string name="settings_shortcut_edit_title" tools:ignore="MissingTranslation">Edit %1$s</string>
+    <string name="settings_shortcut_edit_hint" tools:ignore="MissingTranslation">Press a key on a connected keyboard or type a key name below.</string>
+    <string name="settings_shortcut_key_label" tools:ignore="MissingTranslation">Key name</string>
+    <string name="settings_shortcut_mouse_buttons_hint" tools:ignore="MissingTranslation">Quick mouse buttons</string>
+    <string name="settings_shortcut_modifier_ctrl" tools:ignore="MissingTranslation">Ctrl</string>
+    <string name="settings_shortcut_modifier_alt" tools:ignore="MissingTranslation">Alt</string>
+    <string name="settings_shortcut_mmb" tools:ignore="MissingTranslation">MMB</string>
+    <string name="settings_shortcut_rmb" tools:ignore="MissingTranslation">RMB</string>
     <string name="settings_overlay_note" tools:ignore="MissingTranslation">Keymap editor overlay settings remain available inside the in-game editor.</string>
 
     <!-- Logs screen -->
