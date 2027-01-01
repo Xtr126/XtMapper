@@ -4,6 +4,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -23,8 +24,8 @@ android {
         applicationId = "xtr.keymapper"
         minSdk = 25
         targetSdk = 34
-        versionCode = 28
-        versionName = "3.0.0"
+        versionCode = 29
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -80,6 +81,14 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        screenshotTests.create("screenshotTest") {
+            engineVersion = "0.0.1-alpha16"
+            targetVariants.add("debug")
+            dependencies {
+                implementation(libs.androidx.compose.ui.tooling)
+                implementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
+            }
+        }
     }
 
     packaging {
@@ -119,7 +128,14 @@ dependencies {
 
     // Material Design 3
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
+    implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.androidx.compose.material.icons.extended.android)
+
+    // Navigation 3 & Serialization
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.kotlinx.serialization.json)
 
     // Android Studio Preview support
     implementation(libs.androidx.compose.ui.tooling.preview)

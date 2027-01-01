@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     var pointerOverlay: TouchPointer? = null
     private var selectedProfileName: String? = null
     internal val profileListRevision = mutableIntStateOf(0)
+    internal val logsRevision = mutableIntStateOf(0)
     private var pendingShellStartup = PendingShellStartup(null)
     private var isRequestingShellOverlayPermission = false
     private var verifiedShellBinder: IBinder? = null
@@ -73,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     internal var overlayPermissionRequester: ((onGranted: (() -> Unit)?) -> Unit)? = null
     internal var pointerServiceStarter: ((Intent) -> Unit)? = null
     internal var alertDialogShownListener: ((AlertDialog) -> Unit)? = null
+    internal var shortcutActionHandler: ((xtr.keymapper.ui.navigation.XtShortcutAction) -> Boolean)? = null
 
     companion object {
         const val SHELL_INIT = "shell"
@@ -499,9 +501,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        logsRevision.intValue++
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             android.os.Environment.isExternalStorageManager()
-        ) XtLogger.enableFileLoggingAsync()
+        ) {
+            XtLogger.enableFileLoggingAsync {
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        logsRevision.intValue++
+                    }
+                }
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -907,7 +918,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun openLogAccessSettings() {
+    internal fun openLogAccessSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val intents = listOf(
             Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:$packageName".toUri()),
@@ -926,7 +937,28 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, R.string.logs_settings_unavailable, Toast.LENGTH_LONG).show()
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val isTextInputFocused = currentFocus?.onCheckIsTextEditor() == true
+        val action = xtr.keymapper.ui.navigation.resolveAndroidKeyEventShortcut(
+            event = event,
+            isTextInputFocused = isTextInputFocused,
+        )
+        if (action != null && shortcutActionHandler?.invoke(action) == true) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<android.view.KeyboardShortcutGroup>?,
+        menu: android.view.Menu?,
+        deviceId: Int,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && data != null) {
+            data.addAll(xtr.keymapper.ui.navigation.buildKeyboardShortcutGroups(this))
+        }
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+    }
 
     override fun onDestroy() {
         super.onDestroy()

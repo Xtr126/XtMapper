@@ -101,6 +101,8 @@ class XtLoggerFacadeRegressionTest {
 
     @After
     fun tearDown() {
+        XtLogger.hasAllFilesAccessOverride = null
+        XtLogger.enableFileLoggingAction = XtLogger::enableFileLogging
         runCatching {
             (stateField("pipeline").get(XtLogger) as? LoggingPipeline)?.close("Teardown")
         }
@@ -355,5 +357,49 @@ class XtLoggerFacadeRegressionTest {
         assertThrows(NoSuchFieldException::class.java) {
             XtLogger::class.java.getDeclaredField("monotonicallyStartedNanos")
         }
+    }
+
+    @Test
+    fun `coalesced enableFileLoggingAsync requests all receive completion callbacks`() {
+        val initEntered = CountDownLatch(1)
+        val releaseInit = CountDownLatch(1)
+        val initExecutions = AtomicInteger(0)
+        val callbacksDone = CountDownLatch(3)
+        val notifiedCallers = CopyOnWriteArrayList<String>()
+
+        XtLogger.hasAllFilesAccessOverride = { true }
+        XtLogger.enableFileLoggingAction = {
+            initExecutions.incrementAndGet()
+            initEntered.countDown()
+            releaseInit.await(2, TimeUnit.SECONDS)
+        }
+
+        try {
+            XtLogger.enableFileLoggingAsync {
+                notifiedCallers.add("first")
+                callbacksDone.countDown()
+            }
+            assertTrue("first async request should start initialization", initEntered.await(2, TimeUnit.SECONDS))
+
+            XtLogger.enableFileLoggingAsync {
+                notifiedCallers.add("second")
+                callbacksDone.countDown()
+            }
+            XtLogger.enableFileLoggingAsync {
+                throw IllegalStateException("simulated caller callback error")
+            }
+            XtLogger.enableFileLoggingAsync {
+                notifiedCallers.add("third")
+                callbacksDone.countDown()
+            }
+
+            assertTrue("callbacks must wait until active initialization finishes", notifiedCallers.isEmpty())
+        } finally {
+            releaseInit.countDown()
+        }
+
+        assertTrue("all coalesced callbacks should be notified", callbacksDone.await(2, TimeUnit.SECONDS))
+        assertEquals("active initialization should run once for coalesced requests", 1, initExecutions.get())
+        assertEquals(listOf("first", "second", "third"), notifiedCallers.toList())
     }
 }

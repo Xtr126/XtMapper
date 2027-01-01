@@ -11,13 +11,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -30,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xtr.keymapper.R
 
-// ============ SECTION 1.5: VIRTUAL DESKTOP ============
+// ============ VIRTUAL DESKTOP CARD ============
 
 @Composable
 internal fun VirtualDesktopCard(
@@ -40,31 +41,68 @@ internal fun VirtualDesktopCard(
     onToggleVirtualDesktop: (Boolean) -> Unit,
     onOpenVirtualDesktop: () -> Unit,
 ) {
+    val statusColor = when {
+        !isSupported -> KeymapperTheme.Warning
+        useVirtualDesktop -> KeymapperTheme.Success
+        else -> KeymapperTheme.TextSecondary
+    }
+    val statusLabel = stringResource(
+        when {
+            !isSupported -> R.string.virtual_desktop_status_unavailable
+            useVirtualDesktop -> R.string.virtual_desktop_status_enabled
+            else -> R.string.virtual_desktop_status_disabled
+        }
+    )
+
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = KeymapperTheme.Surface)
+        colors = CardDefaults.cardColors(containerColor = KeymapperTheme.Surface),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.DesktopWindows,
-                    contentDescription = null,
-                    tint = KeymapperTheme.Accent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = stringResource(R.string.virtual_desktop_title),
-                    color = KeymapperTheme.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DesktopWindows,
+                        contentDescription = null,
+                        tint = KeymapperTheme.Accent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.virtual_desktop_title),
+                        color = KeymapperTheme.TextPrimary,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = statusColor.copy(alpha = 0.16f),
+                ) {
+                    Text(
+                        text = statusLabel,
+                        color = statusColor,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
                 text = stringResource(
@@ -72,21 +110,25 @@ internal fun VirtualDesktopCard(
                     else R.string.virtual_desktop_requires_android_12
                 ),
                 color = KeymapperTheme.TextSecondary,
-                fontSize = 13.sp
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
                     text = stringResource(R.string.virtual_desktop_launch_profiles_toggle),
                     color = KeymapperTheme.TextPrimary,
                     fontSize = 14.sp,
-                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    lineHeight = 20.sp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
                 )
                 Switch(
                     checked = isSupported && useVirtualDesktop,
@@ -96,8 +138,8 @@ internal fun VirtualDesktopCard(
                         checkedThumbColor = KeymapperTheme.Success,
                         checkedTrackColor = KeymapperTheme.Success.copy(alpha = 0.4f),
                         uncheckedThumbColor = KeymapperTheme.TextSecondary,
-                        uncheckedTrackColor = KeymapperTheme.Border
-                    )
+                        uncheckedTrackColor = KeymapperTheme.Border,
+                    ),
                 )
             }
 
@@ -108,19 +150,20 @@ internal fun VirtualDesktopCard(
                 enabled = isSupported,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = KeymapperTheme.Card)
+                colors = ButtonDefaults.buttonColors(containerColor = KeymapperTheme.Card),
             ) {
                 Icon(
-                    imageVector = Icons.Default.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = null,
                     tint = KeymapperTheme.TextPrimary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.virtual_desktop_open_button),
                     color = KeymapperTheme.TextPrimary,
-                    fontWeight = FontWeight.Medium
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }
