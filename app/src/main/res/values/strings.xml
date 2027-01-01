@@ -250,6 +250,18 @@
     <string name="profile_menu_stop" tools:ignore="MissingTranslation">Stop</string>
     <string name="profile_menu_launch" tools:ignore="MissingTranslation">Launch App</string>
     <string name="profile_menu_delete" tools:ignore="MissingTranslation">Delete Profile</string>
+    <string name="profile_detail_back_cd" tools:ignore="MissingTranslation">Back to profiles</string>
+    <string name="profile_detail_select_hint" tools:ignore="MissingTranslation">Select a profile from the list to view its details and actions.</string>
+    <string name="profile_detail_package_label" tools:ignore="MissingTranslation">Package</string>
+    <string name="profile_detail_keys_label" tools:ignore="MissingTranslation">Mapped Keys</string>
+    <string name="profile_detail_last_used_label" tools:ignore="MissingTranslation">Last Used</string>
+    <string name="profile_detail_last_used_never" tools:ignore="MissingTranslation">Never</string>
+    <string name="profile_detail_status_label" tools:ignore="MissingTranslation">Status</string>
+    <string name="profile_status_active" tools:ignore="MissingTranslation">Active</string>
+    <string name="profile_status_enabled" tools:ignore="MissingTranslation">Enabled</string>
+    <string name="profile_detail_actions_section" tools:ignore="MissingTranslation">Profile Actions</string>
+    <string name="profile_detail_manage_section" tools:ignore="MissingTranslation">Manage Profile</string>
+    <string name="profile_detail_enable_desc" tools:ignore="MissingTranslation">Allow keymapping when this profile is active.</string>
     <string name="hardware_connected_badge" tools:ignore="MissingTranslation">Connected</string>
     <string name="hardware_disconnected_badge" tools:ignore="MissingTranslation">Disconnected</string>
 
